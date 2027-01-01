@@ -12,7 +12,9 @@ Track the time you spend on every browser tab — active time, total time, and p
 ## Features
 
 - Track active time vs total time on each tab
-- Persistent tracking — keeps running even after tabs are closed
+- Counts only real use — time stops when you lock the screen, step away or switch apps
+- Keeps your time when Chrome restarts and reopens your tabs
+- Private — everything stays on your device
 - Clear history for closed tabs
 - Switch between active and closed tab views
 - In-depth breakdown of time spent on each URL visited within a tab
@@ -47,6 +49,12 @@ Load the extension in Chrome:
 1. Go to `chrome://extensions/`
 2. Enable **Developer mode**
 3. Click **Load unpacked** and select the project directory
+
+Run the tests:
+
+```bash
+npm test
+```
 
 Build for distribution:
 

@@ -1,10 +1,15 @@
 {
   "name": "tab-time-tracker",
-  "version": "2.0.0",
+  "version": "3.1.0",
   "description": "Track time spent on each tab and URL",
   "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=21.2"
+  },
   "scripts": {
-    "build": "node build.js"
+    "build": "node build.js",
+    "test": "node --test \"test/*.test.js\""
   },
   "devDependencies": {
     "terser": "^5.31.0",

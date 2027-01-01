@@ -2,7 +2,8 @@
   "manifest_version": 3,
   "name": "Tab Time Tracker",
   "description": "Track time spent on each tab and URL with the Tab Time Tracker extension for better productivity and browsing habit management",
-  "version": "3.0.0",
+  "version": "3.1.0",
+  "minimum_chrome_version": "102",
   "icons": {
     "32": "images/icon-32.png",
     "64": "images/icon-64.png",
@@ -15,7 +16,8 @@
     "default_popup": "popup.html"
   },
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "type": "module"
   },
-  "permissions": ["tabs", "storage"]
+  "permissions": ["tabs", "storage", "idle", "alarms"]
 }

@@ -1,8 +1,9 @@
-const fs = require('fs');
-const path = require('path');
-const { minify } = require('terser');
-const archiver = require('archiver');
+import fs from 'node:fs';
+import path from 'node:path';
+import { minify } from 'terser';
+import archiver from 'archiver';
 
+const __dirname = import.meta.dirname;
 const DIST_DIR = 'dist';
 const ZIP_NAME = 'tab-time-tracker.zip';
 
@@ -15,6 +16,8 @@ const FILES_TO_COPY = [
 
 const JS_FILES = [
   'background.js',
+  'tracker.js',
+  'store.js',
   'popup.js',
   'utils.js'
 ];
