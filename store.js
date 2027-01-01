@@ -29,12 +29,13 @@ export function dayKey(time) {
 }
 
 export const isOpenKey = (key) => key.startsWith('tab:');
+export const isClosedKey = (key) => key.startsWith(CLOSED);
 export const isDayKey = (key) => key.startsWith(DAY);
-export const isHistoryKey = (key) => key.startsWith(CLOSED) || isDayKey(key) || key === 'prev';
+export const isHistoryKey = (key) => isClosedKey(key) || isDayKey(key) || key === 'prev';
 
 export function isExpired(key, now) {
 	const daysAgo = (days) => new Date(now).setDate(new Date(now).getDate() - days);
-	if (key.startsWith(CLOSED)) return Number(key.split(':')[1]) < daysAgo(KEEP_CLOSED_DAYS);
+	if (isClosedKey(key)) return Number(key.split(':')[1]) < daysAgo(KEEP_CLOSED_DAYS);
 	return isDayKey(key) && key < dayKey(daysAgo(KEEP_TOTALS_DAYS));
 }
 
@@ -43,7 +44,7 @@ export const storedKeys = async (area) => (area.getKeys ? area.getKeys() : Objec
 
 // Closed tabs as [key, record], including those still waiting to see if they are reopened.
 export async function readHistory(area) {
-	const keys = (await storedKeys(area)).filter((key) => key.startsWith(CLOSED));
+	const keys = (await storedKeys(area)).filter(isClosedKey);
 	const { prev, ...closed } = await area.get([...keys, 'prev']);
 	return [...Object.entries(closed), ...(prev ?? []).map((record) => [closedKey(record.end, record.id), record])];
 }

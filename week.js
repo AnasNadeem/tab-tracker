@@ -10,18 +10,24 @@ const HOUR_MS = 60 * 60 * 1000;
 const { local } = chrome.storage;
 const main = document.getElementById('week');
 let weeksBack = 0;
+let shown = 0; // the week on screen, which takes a moment to follow weeksBack
 
 const longDate = (time) => formatDate(time, { day: 'numeric', month: 'long' });
 const isToday = (time) => dayKey(time) === dayKey(Date.now());
 const dayName = (time) => (isToday(time) ? 'Today' : formatDate(time, { weekday: 'short' }));
 
 async function refresh() {
+	const wanted = weeksBack;
 	await chrome.runtime.sendMessage({ type: 'save' }).catch(() => {}); // still show what is stored
 	const now = Date.now();
 	const days = await local.get((await storedKeys(local)).filter(isDayKey));
-	const week = weekOf(days, now, weeksBack);
-	const forgotten = weeksBack ? [] : forgottenTabs((await chrome.tabs.query({})).filter((tab) => !tab.incognito), now);
-	const show = () => draw(main, page(week, forgotten.length));
+	const week = weekOf(days, now, wanted);
+	const forgotten = wanted ? [] : forgottenTabs((await chrome.tabs.query({})).filter((tab) => !tab.incognito), now);
+	const show = () => {
+		if (wanted !== weeksBack) return; // another week was chosen meanwhile
+		draw(main, page(week, forgotten.length));
+		shown = wanted;
+	};
 	show();
 	await findIcons(week.sites.map(({ site }) => site));
 	show();
@@ -59,7 +65,7 @@ const arrow = (id, label, path, enabled) => html`
 	</button>`;
 
 function describeChange(change) {
-	if (change === null) return 'on websites. Comparisons start once there are two full weeks.';
+	if (change === null) return weeksBack ? 'on websites. There is no full week before this to compare with.' : 'on websites. Comparisons start once there are two full weeks.';
 	const words = formatChange(change);
 	return words === 'same' ? 'The same as the week before' : `${words} than the week before`;
 }
@@ -114,7 +120,7 @@ const sitesList = ({ sites, others }) => html`
 function facts({ busiestHour, rise, longest }, forgottenCount) {
 	return [
 		`Your busiest hour is ${formatHour(busiestHour)} to ${formatHour(busiestHour + 1)}.`,
-		rise && `${rise.site} took ${formatTime(rise.ms)} more than the week before, the biggest rise.`,
+		rise && `${rise.site} took ${formatChange(rise.ms)} than the week before, the biggest rise.`,
 		longest && `Your longest stretch was ${formatTime(longest.ms)} on ${longest.site}, ${isToday(longest.time) ? 'today' : `on ${formatDate(longest.time, { weekday: 'long' })}`}.`,
 		forgottenCount > 0 && `You have left ${plural(forgottenCount, 'tab')} unopened for over a week. Open the popup and choose Open tabs to suspend or close ${forgottenCount === 1 ? 'it' : 'them'}.`,
 	].filter(Boolean);
@@ -122,7 +128,7 @@ function facts({ busiestHour, rise, longest }, forgottenCount) {
 
 main.addEventListener('click', ({ target }) => {
 	const button = target.closest('.arrow');
-	if (!button) return;
+	if (!button || shown !== weeksBack) return; // a double click must not go past the last week
 	weeksBack += button.id === 'earlier' ? 1 : -1;
 	refresh();
 });

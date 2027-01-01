@@ -7,6 +7,7 @@ import { html, draw, findIcons, icon, siteRow, firstHour, hourAxis, enableReadou
 const REFRESH_MS = 10_000;
 const FEW = 5; // forgotten tabs listed before "Show all"
 const MIN_DIFF_MS = 5 * 60 * 1000; // closer to usual than this is "about the same"
+const CLOSE_WAIT_MS = 1000;
 const FULL_BAR_MS = 30 * 60 * 1000; // so that a quiet day does not look like a busy one
 
 const { local } = chrome.storage;
@@ -19,7 +20,7 @@ let forgotten = []; // the tabs the buttons below the list act on
 let duplicates = [];
 const unchecked = new Set(); // forgotten tabs to leave alone
 let showAll = false;
-let closed = []; // tabs just closed, for Undo
+const closings = []; // tabs closed from here, a list for each time, for Undo
 let notice = null; // what the last button did
 
 const svg = (paths, size = 16) => html`<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -32,13 +33,13 @@ const CUP = svg(html`<path d="M4 9h13v7a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM17 10h1a3
 
 // --- Today
 
-async function drawToday() {
+async function drawToday(isLatest) {
 	const now = Date.now();
 	const stored = await local.get([...recentDayKeys(now), 'whatsNew']);
 	const today = stored[dayKey(now)];
 	const { top, others } = topSites(today?.sites, 5);
 
-	const show = () => draw(sections.today, html`
+	const show = () => isLatest() && draw(sections.today, html`
 		${stored.whatsNew && html`
 			<div class="note">
 				<p>Your totals may be lower than before. Time now counts only while you are using a tab. Earlier versions also counted time you were away.</p>
@@ -103,17 +104,18 @@ const isChecked = (tab) => !unchecked.has(tab.id);
 const domain = (url) => siteOf(url) ?? 'Browser page';
 const chosen = () => forgotten.filter(isChecked);
 
-async function drawTabs() {
+async function drawTabs(isLatest) {
 	const now = Date.now();
 	const tabs = (await chrome.tabs.query({})).filter((tab) => !tab.incognito);
 	const stored = await local.get(tabs.map((tab) => openKey(tab.id)));
+	if (!isLatest()) return;
 	items = new Map(tabs.map((tab) => [String(tab.id), { tab, title: tab.title, record: stored[openKey(tab.id)] }]));
 	forgotten = forgottenTabs(tabs, now);
 	duplicates = duplicateTabs(tabs);
 
 	const spent = (tab) => stored[openKey(tab.id)]?.ms ?? 0;
 	const others = tabs.filter((tab) => !forgotten.includes(tab)).sort((a, b) => spent(b) - spent(a));
-	const canTell = tabs.some((tab) => tab.lastAccessed);
+	const canTell = tabs.some((tab) => tab.lastAccessed); // since Chrome 121
 	const listed = showAll ? forgotten : forgotten.slice(0, FEW);
 
 	draw(sections.tabs, html`
@@ -127,7 +129,7 @@ async function drawTabs() {
 		: html`
 			<div class="heading">
 				<h1>${plural(tabs.length, 'tab')} open</h1>
-				${canTell && html`<p class="sub">${tabs.length > 1 ? 'You have used all of them in the last week.' : ''}</p>`}
+				${canTell && html`<p class="sub">Nothing left behind.</p>`}
 			</div>`}
 		${duplicates.length > 0 && html`
 			<div class="duplicates">
@@ -173,15 +175,17 @@ const openRow = (tab, ms) => html`
 	</li>`;
 
 function actions() {
-	if (notice) {
-		return html`<div class="actions"><p role="status">${notice}</p>
-			${closed.length > 0 && html`<button class="button small" data-do="undo">Undo</button>`}</div>`;
-	}
-	if (!forgotten.length) return '';
+	if (!notice && !closings.length && !forgotten.length) return '';
 	const awake = chosen().filter((tab) => !tab.discarded).length;
 	return html`<div class="actions">
-		<button class="button main" data-do="suspend" ${!awake && html`disabled`}>Suspend ${awake}</button>
-		<button class="button" data-do="closeForgotten" ${!chosen().length && html`disabled`}>Close ${chosen().length}</button>
+		${(notice || closings.length > 0) && html`<div class="result">
+			<p role="status">${notice ?? `${plural(closings.at(-1).length, 'tab')} closed`}</p>
+			${closings.length > 0 && html`<button class="button" data-do="undo">Undo close</button>`}
+		</div>`}
+		${forgotten.length > 0 && html`<div class="choices">
+			<button class="button main" data-do="suspend" ${!awake && html`disabled`}>Suspend ${awake || ''}</button>
+			<button class="button" data-do="closeForgotten" ${!chosen().length && html`disabled`}>Close ${chosen().length || ''}</button>
+		</div>`}
 	</div>`;
 }
 
@@ -189,24 +193,26 @@ async function suspend() {
 	const asked = chosen().filter((tab) => !tab.discarded);
 	const results = await Promise.allSettled(asked.map((tab) => chrome.tabs.discard(tab.id)));
 	const done = results.filter(({ value }) => value?.discarded).length;
-	closed = [];
-	notice = `${countOf(done, asked.length)} suspended. Click one to bring it back.`;
+	notice = !done ? 'Chrome did not suspend these tabs.'
+		: `${countOf(done, asked.length)} suspended. ${done === 1 ? 'It reloads' : 'They reload'} when you open ${done === 1 ? 'it' : 'them'}.`;
 }
 
 async function closeTabs(asked) {
-	await Promise.allSettled(asked.map((tab) => chrome.tabs.remove(tab.id)));
-	// A page can ask before it closes, so see which ones really did.
+	// A page can ask before it closes, and Chrome does not answer until it has. So do not
+	// wait for long, and see which ones really closed.
+	const closing = Promise.allSettled(asked.map((tab) => chrome.tabs.remove(tab.id)));
+	await Promise.race([closing, new Promise((resolve) => setTimeout(resolve, CLOSE_WAIT_MS))]);
 	const open = new Set((await chrome.tabs.query({})).map((tab) => tab.id));
-	closed = asked.filter((tab) => !open.has(tab.id));
+	const closed = asked.filter((tab) => !open.has(tab.id));
+	if (closed.length) closings.push(closed);
 	notice = `${countOf(closed.length, asked.length)} closed`;
 }
 
 const countOf = (done, asked) => (done === asked ? plural(done, 'tab') : `${done} of ${plural(asked, 'tab')}`);
 
 async function undo() {
-	const asked = closed.sort((a, b) => a.windowId - b.windowId || a.index - b.index); // so each lands where it was
+	const asked = closings.pop().sort((a, b) => a.windowId - b.windowId || a.index - b.index); // so each lands where it was
 	let done = 0;
-	closed = [];
 	for (const { url, windowId, index, groupId } of asked) {
 		const tab = await chrome.tabs.create({ url, windowId, index, active: false })
 			.catch(() => chrome.tabs.create({ url, active: false })) // its window is gone
@@ -219,19 +225,19 @@ async function undo() {
 
 // --- History
 
-async function drawHistory() {
+async function drawHistory(isLatest) {
 	const now = Date.now();
 	const history = (await readHistory(local)).sort(([, a], [, b]) => b.end - a.end);
+	if (!isLatest()) return;
 	items = new Map(history.map(([key, record]) => [key, { title: record.pages.at(-1)?.title, url: record.pages.at(-1)?.url, record }]));
 
-	draw(sections.history, history.length ? html`
+	// "Clear all" also deletes daily totals, so it is here even when no tab was closed.
+	draw(sections.history, html`
 		<div class="heading with-button">
-			<div><h1>Closed tabs</h1><p class="sub">Kept for 7 days. Click one to reopen it.</p></div>
+			<div><h1>Closed tabs</h1><p class="sub">${history.length ? 'Kept for 7 days. Click one to reopen it.' : 'Tabs you close appear here for 7 days.'}</p></div>
 			<button class="button" data-do="clearHistory">Clear all</button>
 		</div>
-		<ul>${[...items].map(([key, item]) => closedRow(key, item, now))}</ul>`
-	: html`
-		<p class="empty sub">Tabs you close appear here for 7 days.</p>`);
+		<ul>${[...items].map(([key, item]) => closedRow(key, item, now))}</ul>`);
 }
 
 const closedRow = (key, { title, url, record }, now) => html`
@@ -294,7 +300,6 @@ const handlers = {
 	showAll: () => { showAll = true; },
 	toggle(id) {
 		if (!unchecked.delete(Number(id))) unchecked.add(Number(id));
-		notice = null;
 	},
 	suspend,
 	closeForgotten: () => closeTabs(chosen()),
@@ -331,12 +336,15 @@ document.addEventListener('click', async ({ target }) => {
 
 const views = { today: drawToday, tabs: drawTabs, history: drawHistory };
 
+let latest = 0;
+
 // The background worker does all the writing, so ask it to save first and every figure
 // here is up to date.
 async function refresh() {
+	const turn = ++latest;
 	try {
 		await chrome.runtime.sendMessage({ type: 'save' }).catch(() => {}); // still show what is stored
-		await views[view]();
+		await views[view](() => turn === latest); // a slower, older refresh must not draw over this one
 	} catch (error) {
 		console.error('Tab Tracker:', error);
 	}
@@ -345,8 +353,10 @@ async function refresh() {
 async function switchView(name) {
 	view = name;
 	notice = null;
-	closed = [];
-	for (const button of document.querySelectorAll('[data-view]')) button.toggleAttribute('aria-current', button.dataset.view === name);
+	for (const button of document.querySelectorAll('[data-view]')) {
+		if (button.dataset.view === name) button.setAttribute('aria-current', 'page');
+		else button.removeAttribute('aria-current');
+	}
 	await refresh();
 	for (const section of Object.values(sections)) section.hidden = section.id !== view;
 }
@@ -376,8 +386,8 @@ document.addEventListener('keydown', (e) => {
 	const rows = [...sections[view].querySelectorAll('.row-main:enabled, .row-main input')];
 	if (!rows.length) return;
 	e.preventDefault();
-	const current = rows.indexOf(document.activeElement);
-	const next = e.key === 'ArrowDown' ? current + 1 : current - 1;
+	const current = rows.findIndex((row) => row.closest('.row').contains(document.activeElement));
+	const next = e.key === 'ArrowDown' ? current + 1 : (current === -1 ? 0 : current) - 1;
 	rows.at(next % rows.length).focus();
 });
 

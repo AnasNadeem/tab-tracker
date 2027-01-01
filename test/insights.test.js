@@ -131,6 +131,10 @@ describe('a week', () => {
 		assert.equal(week.switchesPerHour, 15 / 2);
 	});
 
+	test('gives no switching rate from only a few minutes', () => {
+		assert.equal(weekOf(history({ 0: day({ 9: 1 }, { switches: 8 }) }), FRIDAY_3PM).switchesPerHour, null);
+	});
+
 	test('can go back only as far as there is something to show', () => {
 		const days = history({ 0: day({ 9: 5 }), 7: day({ 9: 5 }) });
 		assert.equal(weekOf(days, FRIDAY_3PM).hasEarlier, true);

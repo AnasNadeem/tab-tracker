@@ -195,7 +195,7 @@ export function createTracker(chrome, clock = Date.now) {
 		const site = siteOf(cur.url);
 		if (site) for (const part of parts) addToDay(dayAt(part.from), site, part);
 		if (now - cur.arrived >= MIN_SWITCH_MS && live.lastTab !== cur.tabId) {
-			if (live.lastTab) dayAt(cur.from).switches++;
+			if (live.lastTab && site) dayAt(cur.from).switches++;
 			live.lastTab = cur.tabId;
 		}
 		await local.set(changes);

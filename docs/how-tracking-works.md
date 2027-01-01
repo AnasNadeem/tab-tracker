@@ -45,7 +45,7 @@ Closing a window may mean Chrome is quitting, so its tabs wait in the same way. 
 
 - Switching tabs reads two small entries (that tab and today), never the whole history.
 - The one-minute timer runs only while time is being counted.
-- The popup loads closed tabs only when History is opened. It asks the worker to save and then reads, so only the worker writes what is recorded.
+- The popup loads closed tabs only when History is opened, apart from a few recent ones when it needs a page to find a site's icon. It asks the worker to save and then reads, so only the worker writes what is recorded.
 
 ## Permissions
 

@@ -1,6 +1,6 @@
 // What the popup and the week page share: building HTML safely, drawing it, and site rows.
 import { escapeHtml, formatHour, formatTime } from './utils.js';
-import { openKey, readHistory, siteOf } from './store.js';
+import { openKey, isClosedKey, siteOf, storedKeys } from './store.js';
 
 class Html {
 	constructor(text) { this.text = text; }
@@ -20,21 +20,38 @@ export const html = (strings, ...values) => new Html(String.raw({ raw: strings }
 export function draw(element, markup) {
 	const next = element.cloneNode(false);
 	next.innerHTML = markup;
+	const focused = document.activeElement;
 	updateChildren(element, next);
+	if (focused !== document.activeElement && element.contains(focused)) focused.focus({ preventScroll: true }); // it was moved
+	const pointedAt = element.querySelector('[data-tip]:hover');
+	if (pointedAt) showReadout(pointedAt);
 }
 
+// Rows are matched by data-key, wherever they are now, and everything else by position.
 function updateChildren(from, to) {
-	const wanted = [...to.childNodes];
-	const present = [...from.childNodes];
-	present.forEach((node, i) => (wanted[i] ? updateNode(node, wanted[i]) : node.remove()));
-	from.append(...wanted.slice(present.length));
+	const keyOf = (node) => node.dataset?.key;
+	const byKey = new Map([...from.children].map((child) => [keyOf(child), child]));
+	let next = from.firstChild;
+	for (const wanted of [...to.childNodes]) {
+		const inPlace = next && !keyOf(next) ? next : null;
+		const match = keyOf(wanted) ? byKey.get(keyOf(wanted)) : inPlace;
+		if (!match) {
+			from.insertBefore(wanted, next);
+			continue;
+		}
+		if (match === next) next = next.nextSibling;
+		else from.insertBefore(match, next);
+		if (match.nodeName === wanted.nodeName) updateNode(match, wanted);
+		else match.replaceWith(wanted);
+	}
+	while (next) {
+		const extra = next;
+		next = next.nextSibling;
+		extra.remove();
+	}
 }
 
 function updateNode(from, to) {
-	if (from.nodeName !== to.nodeName || from.dataset?.key !== to.dataset?.key) {
-		from.replaceWith(to);
-		return;
-	}
 	if (from.nodeType === Node.TEXT_NODE) {
 		if (from.data !== to.data) from.data = to.data;
 		return;
@@ -48,6 +65,7 @@ function updateNode(from, to) {
 // Site icons come from Chrome's own cache, never the network. Chrome finds them only by the
 // exact address of a page, so this remembers one per site, or null if there is none.
 const iconPages = new Map();
+const CLOSED_BATCH = 50;
 
 export async function findIcons(sites) {
 	const missing = () => sites.some((site) => !iconPages.has(site));
@@ -60,9 +78,13 @@ export async function findIcons(sites) {
 	tabs.forEach((tab) => learn(tab.url));
 	if (!missing()) return;
 	const { local } = chrome.storage;
-	const open = Object.values(await local.get(tabs.map((tab) => openKey(tab.id))));
-	const closed = (await readHistory(local)).map(([, record]) => record);
-	for (const record of [...open, ...closed]) record?.pages.forEach((page) => learn(page.url));
+	const learnFrom = async (keys) => {
+		for (const record of Object.values(await local.get(keys)).flat()) record?.pages.forEach((page) => learn(page.url));
+	};
+	await learnFrom(['prev', ...tabs.map((tab) => openKey(tab.id))]);
+	// Most recent first, and only as far back as needed.
+	const closed = missing() ? (await storedKeys(local)).filter(isClosedKey).sort().reverse() : [];
+	while (closed.length && missing()) await learnFrom(closed.splice(0, CLOSED_BATCH));
 	for (const site of sites) if (!iconPages.has(site)) iconPages.set(site, null);
 }
 
@@ -103,16 +125,17 @@ export const hourAxis = (first) => html`
 	</div>`;
 
 // Pointing at part of a chart shows its data-tip in the chart's .readout line.
+function showReadout(part) {
+	const chart = part?.closest('.chart');
+	for (const other of document.querySelectorAll('.chart.reading')) if (other !== chart) other.classList.remove('reading');
+	if (!chart) return;
+	chart.classList.add('reading');
+	chart.querySelector('.readout').textContent = part.dataset.tip;
+}
+
 export function enableReadouts() {
-	document.addEventListener('mouseover', ({ target }) => {
-		const part = target.closest('[data-tip]');
-		const chart = part?.closest('.chart');
-		document.querySelectorAll('.chart.reading').forEach((other) => other !== chart && other.classList.remove('reading'));
-		if (!chart) return;
-		chart.classList.add('reading');
-		chart.querySelector('.readout').textContent = part.dataset.tip;
-	});
-	document.addEventListener('mouseleave', () => document.querySelector('.chart.reading')?.classList.remove('reading'));
+	document.addEventListener('mouseover', ({ target }) => showReadout(target.closest('[data-tip]')));
+	document.addEventListener('mouseleave', () => showReadout(null));
 }
 
 // Keeps figures current while the page can be seen.

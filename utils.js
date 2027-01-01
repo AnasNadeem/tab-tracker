@@ -31,7 +31,8 @@ export const formatAgo = (ms) => (ms < 60_000 ? 'just now' : `${formatSpan(ms)} 
 const locale = /^en/.test(globalThis.navigator?.language ?? '') ? navigator.language : 'en-GB';
 const usesAmPm = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12;
 
-export const formatDate = (time, options) => new Intl.DateTimeFormat(locale, options).format(time);
+export const formatDate = (time, options) =>
+	new Intl.DateTimeFormat(locale, { hourCycle: usesAmPm ? 'h12' : 'h23', ...options }).format(time);
 
 export function formatHour(hour, amPm = usesAmPm) {
 	if (!amPm) return `${String(hour).padStart(2, '0')}:00`;

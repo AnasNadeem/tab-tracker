@@ -6,6 +6,7 @@ import { dayKey, isDayKey } from './store.js';
 const HOUR_MS = 60 * 60 * 1000;
 const RECENT_DAYS = 30;
 const MIN_RISE_MS = 15 * 60 * 1000;
+const MIN_RATE_MS = 30 * 60 * 1000; // a rate over less time than this means nothing
 
 const sum = (values) => values.reduce((total, value) => total + value, 0);
 const daysBefore = (time, count) => new Date(time).setDate(new Date(time).getDate() - count);
@@ -97,7 +98,7 @@ export function weekOf(days, now, weeksBack = 0, siteLimit = 8) {
 		total,
 		change,
 		average: wholeDays.length ? sum(wholeDays.map(({ day }) => dayTotal(day))) / wholeDays.length : null,
-		switchesPerHour: total ? switches / (total / HOUR_MS) : null,
+		switchesPerHour: total >= MIN_RATE_MS ? switches / (total / HOUR_MS) : null,
 		sites: top.map((entry) => ({ ...entry, change: changeOf(entry.site) })),
 		others: { ...others, change: comparable ? change - topChange : null },
 		busiestHour: total ? byHour.indexOf(Math.max(...byHour)) : null,
