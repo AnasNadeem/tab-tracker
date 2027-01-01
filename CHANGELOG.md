@@ -1,5 +1,24 @@
 # Changelog
 
+## 4.0.0
+
+A new design around two questions: where did my time go, and which tabs can I let go?
+
+### Added
+- **Today:** your time next to what is usual for that weekday, a chart of the hours, top sites, your longest stretch on one site, and how often you switch tabs
+- **Open tabs:** finds tabs you have not opened for over a week. Suspend them to free memory, or close them, with undo. Needs Chrome 121 or newer
+- Finds duplicate tabs and closes the extra copies
+- **Week:** a full page with time per day, an hour-by-hour grid, and how each site compares with the week before. Go back through the last 90 days
+- Click a tab in History to reopen it
+- Site icons, from Chrome's own cache
+
+### Changed
+- New icon
+- Light and dark follow your system, unless you already chose one. Change it on the Week page, or press T
+- The details of a tab show when each page was visited, instead of its total time
+
+This version also includes everything in 3.1.0 below. **If you are updating from 3.0, your totals will probably be lower than before**, because earlier versions counted time while you were away.
+
 ## 3.1.0
 
 **Your totals will probably be lower than before. That is the fix.** Earlier versions counted time while you were away and counted some visits twice.

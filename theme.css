@@ -1,0 +1,117 @@
+/* Colours and the pieces shared by the popup and the week page. */
+:root {
+	color-scheme: light;
+	--bg: #ffffff;
+	--ink: #15181c;
+	--sub: #5c636d;
+	--line: #e6e8eb;
+	--edge: #c9ced4;
+	--tile: #eef1f4;
+	--picture: #eef1f4;
+	--hover: #f5f6f8;
+	--bar: #257de0;
+	--bar-rest: #aab2bc;
+	--link: #1b64be;
+	--level-0: #eef1f4;
+	--level-1: #cce3fd;
+	--level-2: #84b9f3;
+	--level-3: #338ced;
+	--level-4: #1757ac;
+}
+
+:root[data-theme="dark"] {
+	color-scheme: dark;
+	--bg: #16181b;
+	--ink: #eef0f2;
+	--sub: #a3a9b1;
+	--line: #2b2f34;
+	--edge: #454b53;
+	--tile: #272b30;
+	--picture: #c9ced4;
+	--hover: #1f2226;
+	--bar: #338ced;
+	--bar-rest: #5d646d;
+	--link: #84b9f3;
+	--level-0: #272b30;
+	--level-1: #1a3f6c;
+	--level-2: #2370cd;
+	--level-3: #519ced;
+	--level-4: #9dc8f7;
+}
+
+* { box-sizing: border-box; }
+
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--ink);
+	font: 14px/20px system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+h1, h2, p, ul { margin: 0; padding: 0; }
+ul { list-style: none; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; padding: 0; background: none; cursor: pointer; text-align: inherit; }
+button:disabled { cursor: default; }
+a { color: var(--link); }
+svg { display: block; }
+[hidden] { display: none !important; }
+
+:focus-visible { outline: 2px solid var(--bar); outline-offset: 2px; border-radius: 4px; }
+
+.total { font-weight: 600; letter-spacing: -0.02em; word-spacing: 0.04em; }
+.sub { color: var(--sub); }
+.strong { color: var(--ink); }
+.clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.time { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
+.icon {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	border-radius: 7px;
+	background: var(--tile) center / 16px 16px no-repeat;
+	color: var(--sub);
+	font-size: 12px;
+	font-weight: 600;
+}
+/* Light in both themes, as many sites have a black icon. */
+.icon.picture { background-color: var(--picture); }
+
+.site {
+	display: grid;
+	grid-template-columns: 28px minmax(0, 1fr) auto;
+	column-gap: 12px;
+	align-items: center;
+}
+.site-name { display: flex; flex-direction: column; gap: 6px; min-width: 0; line-height: 18px; }
+.bar { height: 4px; border-radius: 0 4px 4px 0; background: var(--bar); }
+
+.button {
+	height: 36px;
+	padding: 0 14px;
+	border: 1px solid var(--edge);
+	border-radius: 9px;
+	font-weight: 600;
+	text-align: center;
+	white-space: nowrap;
+}
+.button:hover:enabled { background: var(--hover); }
+.button:disabled { opacity: 0.45; }
+.button.main { border-color: var(--ink); background: var(--ink); color: var(--bg); }
+.button.main:hover:enabled { background: var(--ink); opacity: 0.88; }
+
+/* A chart and the line under it, which shows its scale or what is being pointed at. */
+.axis, .readout { font-size: 12px; line-height: 18px; color: var(--sub); }
+.axis { position: relative; height: 18px; }
+.axis span { position: absolute; white-space: nowrap; }
+.axis span::first-letter { text-transform: uppercase; }
+.readout { display: none; color: var(--ink); }
+.chart.reading .readout { display: block; }
+.chart.reading .scale { display: none; }
+
+@media (forced-colors: active) {
+	.bar, .hours i, .cell, .day i, .icon { forced-color-adjust: none; }
+}

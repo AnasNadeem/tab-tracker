@@ -11,14 +11,22 @@ const ZIP_NAME = 'tab-time-tracker.zip';
 const FILES_TO_COPY = [
   'manifest.json',
   'popup.html',
-  'popup.css'
+  'popup.css',
+  'week.html',
+  'week.css',
+  'theme.css'
 ];
 
 const JS_FILES = [
   'background.js',
   'tracker.js',
   'store.js',
+  'insights.js',
+  'tabs.js',
+  'ui.js',
   'popup.js',
+  'week.js',
+  'theme.js',
   'utils.js'
 ];
 

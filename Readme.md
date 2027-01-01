@@ -1,6 +1,6 @@
 # Tab Time Tracker
 
-Track the time you spend on every browser tab — active time, total time, and per-URL breakdowns.
+See where your browsing time goes, and which tabs you can let go.
 
 [![Chrome Web Store](https://img.shields.io/chrome-web-store/v/nmopfbobjebfhkhnlkemgpjkncbenihj)](https://chrome.google.com/webstore/detail/tab-time-tracker/nmopfbobjebfhkhnlkemgpjkncbenihj)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
@@ -11,30 +11,26 @@ Track the time you spend on every browser tab — active time, total time, and p
 
 ## Features
 
-- Track active time vs total time on each tab
-- Counts only real use — time stops when you lock the screen, step away or switch apps
-- Keeps your time when Chrome restarts and reopens your tabs
-- Private — everything stays on your device
-- Clear history for closed tabs
-- Switch between active and closed tab views
-- In-depth breakdown of time spent on each URL visited within a tab
-- Dark mode support
+- **Today at a glance:** your time next to what is usual for you, hour by hour, with your top sites
+- **Tabs you left behind:** find tabs you have not opened for over a week, then suspend them to free memory, or close them, with undo
+- **Duplicates:** close the extra copies of a page in one click
+- **Your week:** a full page with time per day, when you browse, and what changed since the week before
+- **Every tab and page:** time in use for each open and recently closed tab, and for each page visited in it
+- **Counts only real use:** time stops when you lock the screen, step away or switch apps
+- **Private:** everything stays on your device, and the extension contacts no servers
+- Light and dark, following your system
+
+Keyboard: `1` Today, `2` Open tabs, `3` History, `4` Week, `T` theme, arrow keys to move through a list.
 
 ## Screenshots
 
-![Light Mode - Active Tab](https://github.com/AnasNadeem/tab-tracker/blob/main/screenshots/v3/light%20mode%20active%20tab%20ss.jpeg?raw=true)
+![Today: time so far, hours of the day and top sites](screenshots/v4/1-today.png)
 
-![Light Mode - Active Tab on Dark Background](https://github.com/AnasNadeem/tab-tracker/blob/main/screenshots/v3/light%20mode%20active%20tab%20on%20dark%20bg%20ss.jpeg?raw=true)
+![Open tabs: tabs left behind, to suspend or close](screenshots/v4/2-open-tabs.png)
 
-![Light Mode - Closed Tab](https://github.com/AnasNadeem/tab-tracker/blob/main/screenshots/v3/light%20mode%20close%20tab%20ss.jpeg?raw=true)
+![Week: time per day, hour by hour, and top sites](screenshots/v4/3-week.png)
 
-![Light Mode - History Tab on Dark Background](https://github.com/AnasNadeem/tab-tracker/blob/main/screenshots/v3/light%20mode%20history%20tab%20on%20dark%20bg.jpeg?raw=true)
-
-![Dark Mode - Active Tab](https://github.com/AnasNadeem/tab-tracker/blob/main/screenshots/v3/dark%20mode%20active%20tab%20no%20bg.jpeg?raw=true)
-
-![Dark Mode - Active Tab on Dark Background](https://github.com/AnasNadeem/tab-tracker/blob/main/screenshots/v3/dark%20mode%20active%20tab%20on%20dark%20bg.jpeg?raw=true)
-
-![Full Page on Dark Background](https://github.com/AnasNadeem/tab-tracker/blob/main/screenshots/v3/full%20page%20ss%20with%20dark%20bg.jpeg?raw=true)
+![Today in dark mode](screenshots/v4/4-dark.png)
 
 ## Development
 
