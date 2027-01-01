@@ -1,4 +1,4 @@
-import { openKey, dayKey, isClosedKey, storedKeys, siteOf, spentMs } from './store.js';
+import { openKey, dayKey, isClosedKey, storedKeys, siteOf } from './store.js';
 import { escapeHtml, truncate, formatTime } from './utils.js';
 
 const REFRESH_MS = 10_000;
@@ -98,9 +98,11 @@ class TabTracker {
         this.refresh();
     }
 
-    // Reads only what the current view shows. The popup never writes to storage.
+    // Reads only what the current view shows. The background worker does all the writing,
+    // so ask it to save first and every figure here is up to date.
     async refresh() {
         try {
+            await chrome.runtime.sendMessage({ type: 'save' }).catch(() => {}); // still show what is stored
             await (this.view === 'active' ? this.loadActiveTabs() : this.loadClosedTabs());
         } catch (error) {
             console.error('Error loading tabs:', error);
@@ -111,10 +113,7 @@ class TabTracker {
         const now = Date.now();
         const today = dayKey(now);
         const tabs = (await chrome.tabs.query({})).filter(tab => !tab.incognito);
-        const [stored, { live }] = await Promise.all([
-            chrome.storage.local.get([today, ...tabs.map(tab => openKey(tab.id))]),
-            chrome.storage.session.get('live')
-        ]);
+        const stored = await chrome.storage.local.get([today, ...tabs.map(tab => openKey(tab.id))]);
 
         const items = tabs.map(tab => {
             const key = openKey(tab.id);
@@ -125,7 +124,7 @@ class TabTracker {
                 title: tab.title,
                 url: tab.url,
                 pages: record.pages,
-                spent: spentMs(record, live, now),
+                spent: record.ms,
                 total: now - record.start
             };
         });
@@ -174,7 +173,7 @@ class TabTracker {
             const focusedKey = document.activeElement?.closest('.tab-item')?.dataset.key;
             list.innerHTML = items.length ? items.map(item => this.createTabItem(item)).join('') : getEmptyHtml();
             this.drawn.set(list, content);
-            if (focusedKey) list.querySelector(`[data-key="${focusedKey}"]`)?.focus();
+            if (focusedKey) list.querySelector(`[data-key="${focusedKey}"]`)?.focus({ preventScroll: true });
             return;
         }
 
@@ -251,12 +250,15 @@ class TabTracker {
 
     createUrlItem({ url, title, start, end, ms }) {
         const safeUrl = escapeHtml(url);
-        const href = siteOf(url) ? `href="${safeUrl}" target="_blank"` : '';
+        // Only websites can be opened from here
+        const isLink = siteOf(url) !== null;
+        const href = isLink ? `href="${safeUrl}" target="_blank"` : '';
+        const hint = isLink ? ' - Click to open' : '';
 
         return `
             <div class="url-item">
                 <div class="url-header">
-                    <a ${href} class="url-title-link" title="${escapeHtml(title)} - Click to open">
+                    <a ${href} class="url-title-link" title="${escapeHtml(title)}${hint}">
                         <div class="url-title">
                             ${escapeHtml(truncate(title || 'Untitled Page', 40))}
                         </div>
@@ -264,14 +266,14 @@ class TabTracker {
                 </div>
 
                 <div class="url-actions">
-                    <a ${href} class="url-link-clickable" title="${safeUrl} - Click to open">
+                    <a ${href} class="url-link-clickable" title="${safeUrl}${hint}">
                         <div class="url-link">
                             ${escapeHtml(this.getDomain(url))}
-                            <svg class="external-link-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            ${isLink ? `<svg class="external-link-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
                                 <polyline points="15,3 21,3 21,9"></polyline>
                                 <line x1="10" y1="14" x2="21" y2="3"></line>
-                            </svg>
+                            </svg>` : ''}
                         </div>
                     </a>
                     <button class="copy-url-btn" data-url="${safeUrl}" title="Copy URL to clipboard">

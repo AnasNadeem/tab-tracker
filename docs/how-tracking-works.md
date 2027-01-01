@@ -37,11 +37,13 @@ Chrome stops the background worker when it is quiet, so what is being counted li
 
 Tab ids change when Chrome restarts. Stored tabs are matched to reopened ones by page, so a restored tab keeps its time. Tabs that have not come back after a minute move to history.
 
+Closing the last window usually quits Chrome, so its tabs wait in the same way. If Chrome keeps running, they reach history within a minute.
+
 ## Keeping it light
 
 - Switching tabs reads two small entries (that tab and today), never the whole history.
 - The one-minute timer runs only while time is being counted.
-- The popup loads closed tabs only when History is opened, and never writes to storage.
+- The popup loads closed tabs only when History is opened. It asks the worker to save and then reads, so only the worker writes to storage.
 
 ## Permissions
 

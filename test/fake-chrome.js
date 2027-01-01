@@ -2,7 +2,7 @@
 // clock the test controls. It runs the real tracker, so tests describe what a person
 // does ("open a tab, wait ten minutes") and then read what was stored.
 import { createTracker } from '../tracker.js';
-import { openKey, dayKey, spentMs } from '../store.js';
+import { openKey, dayKey } from '../store.js';
 
 const NO_WINDOW = -1;
 const clone = (value) => (value === undefined ? undefined : JSON.parse(JSON.stringify(value)));
@@ -14,8 +14,9 @@ class Event {
 }
 
 class StorageArea {
-	constructor(data = {}) {
+	constructor(data = {}, quota = Infinity) {
 		this.data = data;
+		this.quota = quota;
 		this.resetIo();
 	}
 	resetIo() { this.io = { fullReads: 0, keysRead: 0, writes: 0 }; }
@@ -31,7 +32,10 @@ class StorageArea {
 	async getKeys() { return Object.keys(this.data); }
 	async set(items) {
 		this.io.writes++;
-		for (const [key, value] of Object.entries(items)) if (value !== undefined) this.data[key] = clone(value);
+		const next = { ...this.data };
+		for (const [key, value] of Object.entries(items)) if (value !== undefined) next[key] = clone(value);
+		if (JSON.stringify(next).length > this.quota) throw new Error('Resource::kQuotaBytes quota exceeded');
+		this.data = next;
 	}
 	async remove(keys) { for (const key of [].concat(keys)) delete this.data[key]; }
 }
@@ -43,9 +47,9 @@ export const DAY = 24 * HOUR;
 export const MONDAY_9AM = new Date(2027, 0, 4, 9, 0, 0).getTime();
 
 export class Browser {
-	constructor({ now = MONDAY_9AM, local = {}, tabs = [] } = {}) {
+	constructor({ now = MONDAY_9AM, local = {}, quota, tabs = [] } = {}) {
 		this.now = now;
-		this.local = new StorageArea(local);
+		this.local = new StorageArea(local, quota);
 		this.tabs = new Map();
 		this.nextWindow = 1;
 		for (const tab of tabs) this.#addTab(tab);
@@ -86,7 +90,8 @@ export class Browser {
 			idle: {
 				...events('onStateChanged'),
 				setDetectionInterval() {},
-				queryState: async () => browser.idleState,
+				// Returns a promise only since Chrome 116, so the fake insists on a callback.
+				queryState: (seconds, callback) => { setImmediate(() => callback(browser.idleState)); },
 			},
 			alarms: {
 				...events('onAlarm'),
@@ -187,12 +192,33 @@ export class Browser {
 		await this.settle();
 	}
 
-	async close(id) {
+	// A site that changes page without loading one: the title follows a moment later.
+	async navigateInPage(id, url) {
+		const tab = Object.assign(this.tabs.get(id), { url });
+		this.chrome.tabs.onUpdated.fire(id, { status: 'loading', url }, clone(tab));
+		this.chrome.tabs.onUpdated.fire(id, { status: 'complete' }, clone(tab));
+		await this.settle();
+		tab.title = `Title of ${url}`;
+		this.chrome.tabs.onUpdated.fire(id, { title: tab.title }, clone(tab));
+		await this.settle();
+	}
+
+	// `lingers`: Chrome can still list a tab while it reports that the tab was closed.
+	async close(id, { lingers = false } = {}) {
 		const { windowId, active } = this.tabs.get(id);
+		const next = [...this.tabs.values()].filter((tab) => tab.windowId === windowId && tab.id !== id).at(-1);
+		if (!lingers) this.tabs.delete(id);
+		this.chrome.tabs.onRemoved.fire(id, { windowId, isWindowClosing: false });
+		if (lingers) await this.settle();
 		this.tabs.delete(id);
-		const next = [...this.tabs.values()].filter((tab) => tab.windowId === windowId).at(-1);
-		this.chrome.tabs.onRemoved.fire(id, { windowId, isWindowClosing: !next });
 		if (active && next) await this.activate(next.id);
+		await this.settle();
+	}
+
+	async closeWindow(windowId) {
+		const closing = [...this.tabs.values()].filter((tab) => tab.windowId === windowId);
+		for (const tab of closing) this.tabs.delete(tab.id);
+		for (const tab of closing) this.chrome.tabs.onRemoved.fire(tab.id, { windowId, isWindowClosing: true });
 		await this.settle();
 	}
 
@@ -226,15 +252,20 @@ export class Browser {
 	}
 
 	async send(message) {
-		const reply = new Promise((resolve) => this.chrome.runtime.onMessage.fire(message, {}, resolve));
+		let reply;
+		this.chrome.runtime.onMessage.fire(message, {}, (value) => { reply = value; });
 		await this.settle();
-		return reply;
+		if (!reply) throw new Error(`No reply to ${message.type}`);
 	}
 
 	// --- what was recorded
 
 	record(id) { return this.local.data[openKey(id)]; }
-	seconds(id) { return Math.round(spentMs(this.record(id), this.session.data.live, this.now) / 1000); }
+	// Saves first, as the popup does.
+	async seconds(id) {
+		await this.send({ type: 'save' });
+		return Math.round(this.record(id).ms / 1000);
+	}
 	history() {
 		return Object.entries(this.local.data).filter(([key]) => key.startsWith('closed:')).map(([, record]) => record);
 	}

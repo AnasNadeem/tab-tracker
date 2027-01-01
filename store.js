@@ -4,14 +4,13 @@
 //   tab:<tabId>              an open tab:   { id, start, end: null, ms, pages }
 //   closed:<endedAt>:<tabId> a closed tab:  same shape, with `end` set
 //   day:<YYYY-MM-DD>         daily totals:  { sites: { host: ms }, hours: [24 x ms], switches, longest }
-//   prev                     tabs from before Chrome restarted, waiting to be matched up
+//   prev                     tabs Chrome closed on quitting, waiting to see if they are reopened
 //   alive                    last time anything was recorded
 // chrome.storage.session
 //   live                     what is being counted right now, see tracker.js
 //
 // A page is { url, title, start, end, ms }. Times are epoch milliseconds, `ms` is time in use.
-
-export const TICK_MS = 60 * 1000;
+// An entry can be null for a moment while it is being moved.
 
 const CLOSED = 'closed:';
 const DAY = 'day:';
@@ -29,7 +28,7 @@ export function dayKey(time) {
 
 export const isOpenKey = (key) => key.startsWith('tab:');
 export const isClosedKey = (key) => key.startsWith(CLOSED);
-export const isHistoryKey = (key) => key.startsWith(CLOSED) || key.startsWith(DAY);
+export const isHistoryKey = (key) => key.startsWith(CLOSED) || key.startsWith(DAY) || key === 'prev';
 
 export function isExpired(key, now) {
 	const daysAgo = (days) => new Date(now).setDate(new Date(now).getDate() - days);
@@ -48,17 +47,4 @@ export function siteOf(url) {
 	} catch {
 		return null;
 	}
-}
-
-// Time since `live.cur` was last written down. While a tab is in use that happens every
-// minute, so a much longer gap means the computer was asleep: count one minute at most.
-export function elapsed(cur, now) {
-	const ms = Math.max(0, now - cur.from);
-	return ms > 2.5 * TICK_MS ? TICK_MS : ms;
-}
-
-// Time in use including the part not written down yet.
-export function spentMs(record, live, now) {
-	const cur = live?.cur;
-	return (record?.ms ?? 0) + (cur && cur.tabId === record?.id ? elapsed(cur, now) : 0);
 }
