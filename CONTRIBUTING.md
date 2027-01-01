@@ -15,11 +15,14 @@ npm run build
 
 | Path | Description |
 |---|---|
-| `background.js` | Service worker — tab tracking, time calculation, storage |
+| `background.js` | Service worker entry point |
+| `tracker.js` | Decides which tab is in use and records the time — see [How tracking works](docs/how-tracking-works.md) |
+| `store.js` | What is stored and how to read it, shared by the worker and popup |
 | `popup.js` | UI logic — renders active/closed tabs, handles user interactions |
 | `popup.html` | HTML template for the extension popup |
 | `popup.css` | Styling — light/dark mode, responsive layout |
-| `utils.js` | Helper functions — time formatting, string truncation |
+| `utils.js` | Helper functions — time formatting, HTML escaping, string truncation |
+| `test/` | Tests, run against a small in-memory Chrome |
 | `manifest.json` | Chrome extension manifest (v3) |
 | `build.js` | Build script — minification (Terser) and ZIP packaging |
 | `images/` | Extension icon assets |
@@ -42,9 +45,10 @@ npm run build
 
 1. Create a branch from `main`
 2. Make your changes
-3. Test the extension locally in Chrome
-4. Run `npm run build` to verify the build succeeds
-5. Open a PR with a clear description of your changes
+3. Run `npm test` (Node 21.2 or newer). Tracking changes need a test
+4. Test the extension locally in Chrome
+5. Run `npm run build` to verify the build succeeds
+6. Open a PR with a clear description of your changes
 
 ## Building for Distribution
 

@@ -1,61 +1,18 @@
-export function truncate(str, n) {
-    return (str.length > n) ? str.slice(0, n - 1) + '&hellip;' : str;
-};
+const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 
-export function formatTime(timeInSec) {
-    if (!timeInSec || timeInSec < 0) return '0s';
+// Page titles and URLs come from websites, so escape them before building HTML.
+export const escapeHtml = (text) => String(text ?? '').replace(/[&<>"']/g, (char) => ENTITIES[char]);
 
-    const hours = Math.floor(timeInSec / 3600);
-    const minutes = Math.floor((timeInSec % 3600) / 60);
-    const seconds = Math.floor(timeInSec % 60);
+export const truncate = (text, max) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
-    if (hours > 0) {
-        if (minutes > 0) return `${hours}h ${minutes}m`;
-        return `${hours}h`;
-    }
+export function formatTime(ms) {
+    const total = Math.max(0, Math.floor((ms || 0) / 1000));
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    const seconds = total % 60;
 
-    if (minutes > 0) {
-        if (seconds > 0 && minutes < 10) return `${minutes}m ${seconds}s`;
-        return `${minutes}m`;
-    }
-
+    if (hours > 0) return minutes > 0 ? `${hours}h ${minutes}m` : `${hours}h`;
+    if (minutes >= 10) return `${minutes}m`;
+    if (minutes > 0) return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
     return `${seconds}s`;
 }
-
-export const totalTimeSpent = (tab, currentTime) => {
-    // FIX: Add defensive checks to prevent NaN
-    if (!tab) {
-        return 0;
-    }
-
-    const timeSpent = tab.timeSpentInSec || 0;
-
-    if (!currentTime || !tab.tabTracker || !Array.isArray(tab.tabTracker) || tab.tabTracker.length === 0) {
-        return timeSpent;
-    }
-
-    const lastTab = tab.tabTracker[tab.tabTracker.length - 1];
-
-    // If tab is currently active, add time since userStartTime
-    if (lastTab && lastTab.userStartTime && !lastTab.userEndTime) {
-        return timeSpent + (currentTime - lastTab.userStartTime) / 1000;
-    }
-
-    return timeSpent;
-}
-
-export const totalTimeSpentOnVisitedURL = (visitedUrlInTab, currentTime) => {
-    // FIX: Add defensive checks to prevent NaN
-    if (!visitedUrlInTab) {
-        return 0;
-    }
-
-    const timeSpent = visitedUrlInTab.timeSpentInSec || 0;
-
-    if (currentTime && visitedUrlInTab.userStartTime && !visitedUrlInTab.userEndTime) {
-        return timeSpent + (currentTime - visitedUrlInTab.userStartTime) / 1000;
-    }
-
-    return timeSpent;
-}
-

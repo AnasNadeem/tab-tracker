@@ -1,6 +1,3 @@
-/* Import modern font */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
-
 /* CSS Custom Properties for theming */
 :root {
   /* Light theme colors */
@@ -52,7 +49,7 @@
 }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   font-size: 14px;
   line-height: 1.5;
   background: var(--bg-primary);
@@ -277,6 +274,9 @@ body {
   cursor: pointer;
   transition: all 0.2s ease;
   position: relative;
+  /* Long histories: skip drawing items that are scrolled out of view */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 124px;
 }
 
 .tab-item:hover {
@@ -741,107 +741,6 @@ body {
   background: var(--text-tertiary);
 }
 
-/* Skeleton Loading States */
-.skeleton-container {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.skeleton-item {
-  background: var(--bg-primary);
-  border: 1px solid var(--border-primary);
-  border-radius: var(--radius-md);
-  padding: 16px;
-  animation: pulse 1.5s ease-in-out infinite;
-}
-
-.skeleton-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  margin-bottom: 8px;
-}
-
-.skeleton-title {
-  height: 16px;
-  background: var(--border-secondary);
-  border-radius: 4px;
-  width: 60%;
-}
-
-.skeleton-badge {
-  height: 16px;
-  background: var(--border-secondary);
-  border-radius: 8px;
-  width: 50px;
-}
-
-.skeleton-url {
-  height: 12px;
-  background: var(--border-primary);
-  border-radius: 4px;
-  width: 80%;
-  margin-bottom: 12px;
-}
-
-.skeleton-stats {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.skeleton-time {
-  height: 14px;
-  background: var(--border-secondary);
-  border-radius: 4px;
-  width: 60px;
-}
-
-.skeleton-button {
-  height: 24px;
-  background: var(--border-primary);
-  border-radius: 6px;
-  width: 70px;
-}
-
-@keyframes pulse {
-  0%, 100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.5;
-  }
-}
-
-/* Animations */
-.tab-item {
-  animation: slideInUp 0.2s ease;
-}
-
-@keyframes slideInUp {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* Responsive adjustments */
-@media (max-width: 400px) {
-  body {
-    width: 100%;
-    min-width: 350px;
-  }
-
-  .stats-summary {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-}
 /* Footer */
 .footer {
   padding: 12px 24px;

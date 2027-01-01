@@ -1,4 +1,9 @@
-import { truncate, formatTime, totalTimeSpent, totalTimeSpentOnVisitedURL } from "./utils.js";
+import { openKey, dayKey, readHistory, siteOf } from './store.js';
+import { escapeHtml, truncate, formatTime } from './utils.js';
+
+const REFRESH_MS = 10_000;
+
+const sum = (values) => values.reduce((total, value) => total + value, 0);
 
 class TabTracker {
     constructor() {
@@ -9,13 +14,13 @@ class TabTracker {
         this.modalTitle = document.getElementById('modalTitle');
 
         this.currentTheme = localStorage.getItem('tab-tracker-theme') || 'light';
-        this.activeTabsCount = 0;
-        this.totalTimeSpent = 0;
-        this.sessionStartTime = this.getSessionStartTime();
+        this.view = 'active';
+        this.items = new Map(); // list element -> its items, by key
+        this.drawn = new Map(); // list element -> what it last showed
 
         this.initializeTheme();
         this.setupEventListeners();
-        this.loadExistingTabs();
+        this.refresh();
     }
 
     initializeTheme() {
@@ -28,18 +33,26 @@ class TabTracker {
         themeToggle.addEventListener('click', () => this.toggleTheme());
 
         // Navigation
-        const navButtons = document.querySelectorAll('.nav-btn');
-        navButtons.forEach(btn => {
-            btn.addEventListener('click', (e) => {
-                e.preventDefault();
-                const targetTab = e.currentTarget.dataset.tab;
-                this.switchView(targetTab);
-            });
+        document.querySelectorAll('.nav-btn').forEach(btn => {
+            btn.addEventListener('click', () => this.switchView(btn.dataset.tab));
         });
 
         // Clear history
         const clearBtn = document.getElementById('clearHistoryBtn');
         clearBtn.addEventListener('click', () => this.clearHistory());
+
+        // One listener per list, so redrawing items never adds more
+        [this.activeTabList, this.closedTabList].forEach(list => {
+            list.addEventListener('click', (e) => {
+                const item = this.items.get(list)?.get(e.target.closest('.tab-item')?.dataset.key);
+                if (!item) return;
+                if (e.target.closest('.detail-btn')) {
+                    this.showTabDetails(item);
+                } else if (item.tab) {
+                    this.switchToTab(item.tab);
+                }
+            });
+        });
 
         // Modal events
         const modalClose = document.getElementById('modalClose');
@@ -50,11 +63,8 @@ class TabTracker {
 
         // Copy URL functionality
         this.modalBody.addEventListener('click', (e) => {
-            if (e.target.closest('.copy-url-btn')) {
-                const button = e.target.closest('.copy-url-btn');
-                const url = button.dataset.url;
-                this.copyToClipboard(url, button);
-            }
+            const button = e.target.closest('.copy-url-btn');
+            if (button) this.copyToClipboard(button.dataset.url, button);
         });
 
         // Close modal on escape key and keyboard navigation
@@ -75,6 +85,8 @@ class TabTracker {
     }
 
     switchView(viewType) {
+        this.view = viewType;
+
         // Update navigation
         document.querySelectorAll('.nav-btn').forEach(btn => {
             btn.classList.toggle('active', btn.dataset.tab === viewType);
@@ -84,155 +96,124 @@ class TabTracker {
         document.querySelectorAll('.tab-view').forEach(view => {
             view.classList.toggle('active', view.id === `${viewType}View`);
         });
+
+        this.refresh();
     }
 
-    async loadExistingTabs() {
-        // Show loading state
-        this.showLoadingState();
-
+    // Reads only what the current view shows. The background worker does all the writing,
+    // so ask it to save first and every figure here is up to date.
+    async refresh() {
         try {
-            const result = await chrome.storage.local.get();
-            const activeTabs = [];
-            const closedTabs = [];
-
-            for (const tabId in result) {
-                const tab = result[tabId];
-                if (tab.endTime !== null) {
-                    // Closed tab
-                    tab.timeDiff = Math.round((tab.endTime - tab.startTime) / 1000);
-                    closedTabs.push(tab);
-                } else {
-                    // Active tab
-                    try {
-                        const chromeTab = await chrome.tabs.get(parseInt(tabId));
-                        tab.title = chromeTab.title;
-                        tab.url = chromeTab.url;
-                        tab.active = chromeTab.active;
-
-                        await chrome.storage.local.set({ [tabId]: tab });
-
-                        const currentTime = new Date().getTime();
-                        tab.timeDiff = (currentTime - tab.startTime) / 1000;
-                        activeTabs.push(tab);
-                    } catch (error) {
-                        // Tab doesn't exist anymore, remove it
-                        await chrome.storage.local.remove(tabId);
-                    }
-                }
-            }
-
-            this.renderActiveTabs(activeTabs);
-            this.renderClosedTabs(closedTabs);
-            this.updateStats(activeTabs);
-
+            await chrome.runtime.sendMessage({ type: 'save' }).catch(() => {}); // still show what is stored
+            await Promise.all([this.loadToday(), this.view === 'active' ? this.loadActiveTabs() : this.loadClosedTabs()]);
         } catch (error) {
             console.error('Error loading tabs:', error);
         }
     }
 
-    updateStats(activeTabs) {
-        this.activeTabsCount = activeTabs.length;
-        this.totalTimeSpent = activeTabs.reduce((total, tab) => {
-            const currentTime = new Date().getTime();
-            return total + totalTimeSpent(tab, currentTime);
-        }, 0);
-
-        document.getElementById('activeTabs').textContent = this.activeTabsCount;
-        document.getElementById('totalTime').textContent = formatTime(this.totalTimeSpent);
-
-        // Update session time
-        this.updateSessionTime();
+    async loadToday() {
+        const today = dayKey(Date.now());
+        const { [today]: day } = await chrome.storage.local.get(today);
+        document.getElementById('todayTime').textContent = `${formatTime(sum(day?.hours ?? []))} today`;
     }
 
-    getSessionStartTime() {
-        // Get session start time from localStorage or set current time
-        const stored = localStorage.getItem('tab-tracker-session-start');
-        if (stored) {
-            const sessionStart = parseInt(stored);
-            const now = new Date().getTime();
-            // Reset if more than 24 hours ago (new session)
-            if (now - sessionStart > 24 * 60 * 60 * 1000) {
-                const newStart = now;
-                localStorage.setItem('tab-tracker-session-start', newStart.toString());
-                return newStart;
-            }
-            return sessionStart;
-        } else {
-            const now = new Date().getTime();
-            localStorage.setItem('tab-tracker-session-start', now.toString());
-            return now;
-        }
+    async loadActiveTabs() {
+        const now = Date.now();
+        const tabs = (await chrome.tabs.query({})).filter(tab => !tab.incognito);
+        const stored = await chrome.storage.local.get(tabs.map(tab => openKey(tab.id)));
+
+        const items = tabs.map(tab => {
+            const key = openKey(tab.id);
+            const record = stored[key] ?? { id: tab.id, start: now, ms: 0, pages: [] };
+            return {
+                key,
+                tab,
+                title: tab.title,
+                url: tab.url,
+                pages: record.pages,
+                spent: record.ms,
+                total: now - record.start
+            };
+        });
+
+        this.renderList(this.activeTabList, items, () => this.getEmptyState(
+            'No active tabs tracked yet',
+            'Start browsing to see your tab time tracking here. The extension automatically tracks time spent on each tab.',
+            'active'
+        ));
+
+        document.getElementById('activeTabs').textContent = items.length;
+        document.getElementById('totalTime').textContent = formatTime(sum(items.map(item => item.spent)));
     }
 
-    updateSessionTime() {
-        const currentTime = new Date().getTime();
-        const sessionDuration = (currentTime - this.sessionStartTime) / 1000;
-        document.getElementById('sessionTime').textContent = formatTime(sessionDuration);
+    async loadClosedTabs() {
+        const items = (await readHistory(chrome.storage.local))
+            .sort(([, a], [, b]) => b.end - a.end)
+            .map(([key, record]) => ({
+                key,
+                title: record.pages.at(-1)?.title,
+                url: record.pages.at(-1)?.url,
+                pages: record.pages,
+                spent: record.ms,
+                total: record.end - record.start
+            }));
+
+        this.renderList(this.closedTabList, items, () => this.getEmptyState(
+            'No browsing history yet',
+            'Your closed tab history will appear here. Close some tabs to see your browsing patterns and time spent.',
+            'history'
+        ));
     }
 
-    renderActiveTabs(tabs) {
-        if (tabs.length === 0) {
-            this.activeTabList.innerHTML = this.getEmptyState(
-                'No active tabs tracked yet',
-                'Start browsing to see your tab time tracking here. The extension automatically tracks time spent on each tab.',
-                'active'
-            );
+    // Redraws only when the tabs themselves change; otherwise just updates the times, which
+    // keeps scroll position, focus and clicks in progress.
+    renderList(list, items, getEmptyHtml) {
+        this.items.set(list, new Map(items.map(item => [item.key, item])));
+        const content = JSON.stringify(items.map(({ key, title, url, tab, pages }) => [key, title, url, tab?.active, pages.length > 0]));
+
+        if (this.drawn.get(list) !== content) {
+            const focusedKey = document.activeElement?.closest('.tab-item')?.dataset.key;
+            list.innerHTML = items.length ? items.map(item => this.createTabItem(item)).join('') : getEmptyHtml();
+            this.drawn.set(list, content);
+            if (focusedKey) list.querySelector(`[data-key="${focusedKey}"]`)?.focus({ preventScroll: true });
             return;
         }
 
-        this.activeTabList.innerHTML = tabs.map(tab => this.createTabItem(tab, true)).join('');
-        this.attachTabEventListeners('active');
+        list.querySelectorAll('.tab-item').forEach((element, index) => {
+            const [spent, total] = element.querySelectorAll('.time-value');
+            spent.textContent = formatTime(items[index].spent);
+            total.textContent = formatTime(items[index].total);
+        });
     }
 
-    renderClosedTabs(tabs) {
-        if (tabs.length === 0) {
-            this.closedTabList.innerHTML = this.getEmptyState(
-                'No browsing history yet',
-                'Your closed tab history will appear here. Close some tabs to see your browsing patterns and time spent.',
-                'history'
-            );
-            return;
-        }
-
-        this.closedTabList.innerHTML = tabs.map(tab => this.createTabItem(tab, false)).join('');
-        this.attachTabEventListeners('closed');
-    }
-
-    createTabItem(tab, isActive) {
-        const currentTime = new Date().getTime();
-        const timeSpent = totalTimeSpent(tab, currentTime);
-        const totalTime = isActive ? tab.timeDiff : tab.timeDiff;
-
-        const favicon = this.getFaviconUrl(tab.url);
-        const domain = this.getDomain(tab.url);
-
+    createTabItem({ key, title, url, tab, pages, spent, total }) {
         return `
-            <div class="tab-item ${tab.active ? 'active-tab' : ''}" data-tab-id="${tab.id}" tabindex="0">
+            <div class="tab-item ${tab?.active ? 'active-tab' : ''}" data-key="${key}" tabindex="0">
                 <div class="tab-header">
-                    <div class="tab-title" title="${tab.title}">
-                        ${truncate(tab.title || 'Untitled Tab', 35)}
+                    <div class="tab-title" title="${escapeHtml(title)}">
+                        ${escapeHtml(truncate(title || 'Untitled Tab', 35))}
                     </div>
-                    ${isActive ? `<span class="tab-status ${tab.active ? 'active' : 'inactive'}">${tab.active ? 'active' : 'inactive'}</span>` : ''}
+                    ${tab ? `<span class="tab-status ${tab.active ? 'active' : 'inactive'}">${tab.active ? 'active' : 'inactive'}</span>` : ''}
                 </div>
 
-                <div class="tab-url" title="${tab.url}">
-                    ${domain}
+                <div class="tab-url" title="${escapeHtml(url)}">
+                    ${escapeHtml(this.getDomain(url))}
                 </div>
 
                 <div class="tab-stats">
                     <div class="time-stats">
                         <div class="time-stat">
-                            <span class="time-value">${formatTime(timeSpent)}</span>
+                            <span class="time-value">${formatTime(spent)}</span>
                             <span class="time-label">Spent</span>
                         </div>
-                        <div class="time-stat">
-                            <span class="time-value">${formatTime(totalTime)}</span>
+                        <div class="time-stat" title="Since the tab was first opened">
+                            <span class="time-value">${formatTime(total)}</span>
                             <span class="time-label">Total</span>
                         </div>
                     </div>
 
-                    ${tab.tabTracker && tab.tabTracker.length > 0 ? `
-                        <button class="detail-btn" data-tab-id="${tab.id}">
+                    ${pages.length > 0 ? `
+                        <button class="detail-btn">
                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <circle cx="12" cy="12" r="3"></circle>
                                 <path d="M12 1v6m0 6v6"></path>
@@ -246,15 +227,6 @@ class TabTracker {
         `;
     }
 
-    getFaviconUrl(url) {
-        try {
-            const domain = new URL(url).origin;
-            return `${domain}/favicon.ico`;
-        } catch {
-            return 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>';
-        }
-    }
-
     getDomain(url) {
         try {
             return new URL(url).hostname;
@@ -263,87 +235,50 @@ class TabTracker {
         }
     }
 
-    attachTabEventListeners(type) {
-        const container = type === 'active' ? this.activeTabList : this.closedTabList;
-
-        // Tab click to switch to tab (active tabs only)
-        if (type === 'active') {
-            container.addEventListener('click', async (e) => {
-                const tabItem = e.target.closest('.tab-item');
-                if (tabItem && !e.target.closest('.detail-btn')) {
-                    const tabId = parseInt(tabItem.dataset.tabId);
-                    try {
-                        const result = await chrome.storage.local.get(`${tabId}`);
-                        const tab = result[tabId];
-                        if (tab) {
-                            await chrome.tabs.update(tab.id, { active: true });
-                            await chrome.windows.update(tab.windowId, { focused: true });
-                        }
-                    } catch (error) {
-                        console.error('Error switching to tab:', error);
-                    }
-                }
-            });
-        }
-
-        // Detail button clicks
-        container.addEventListener('click', (e) => {
-            if (e.target.closest('.detail-btn')) {
-                const tabId = e.target.closest('.detail-btn').dataset.tabId;
-                this.showTabDetails(tabId);
-            }
-        });
-    }
-
-    async showTabDetails(tabId) {
+    async switchToTab(tab) {
         try {
-            const result = await chrome.storage.local.get(tabId);
-            const tab = result[tabId];
-
-            if (!tab || !tab.tabTracker || tab.tabTracker.length === 0) {
-                this.modalBody.innerHTML = '<div class="empty-state"><h3>No browsing history</h3><p>No URL history found for this tab.</p></div>';
-                this.modalTitle.textContent = 'Tab Details';
-                this.openModal();
-                return;
-            }
-
-            this.modalTitle.textContent = truncate(tab.title || 'Tab Details', 30);
-            this.modalBody.innerHTML = tab.tabTracker.map(urlData => this.createUrlItem(urlData)).join('');
-            this.openModal();
-
+            await chrome.tabs.update(tab.id, { active: true });
+            await chrome.windows.update(tab.windowId, { focused: true });
         } catch (error) {
-            console.error('Error showing tab details:', error);
+            console.error('Error switching to tab:', error);
         }
     }
 
-    createUrlItem(urlData) {
-        const currentTime = new Date().getTime();
-        const timeSpent = totalTimeSpentOnVisitedURL(urlData, currentTime);
-        const totalTime = urlData.timeDiffInSec || (currentTime - urlData.startTime) / 1000;
-        const isCurrentUrl = !urlData.endTime;
+    showTabDetails({ title, pages }) {
+        this.modalTitle.textContent = truncate(title || 'Tab Details', 30);
+        this.modalBody.innerHTML = pages.map(page => this.createUrlItem(page)).join('');
+        this.openModal();
+    }
+
+    createUrlItem({ url, title, start, end, ms }) {
+        const safeUrl = escapeHtml(url);
+        // Only websites can be opened from here
+        const isLink = siteOf(url) !== null;
+        const href = isLink ? `href="${safeUrl}" target="_blank"` : '';
+        const hint = isLink ? ' - Click to open' : '';
 
         return `
             <div class="url-item">
                 <div class="url-header">
-                    <a href="${urlData.url}" target="_blank" class="url-title-link" title="${urlData.title} - Click to open">
+                    <a ${href} class="url-title-link" title="${escapeHtml(title)}${hint}">
                         <div class="url-title">
-                            ${truncate(urlData.title || 'Untitled Page', 40)}
+                            ${escapeHtml(truncate(title || 'Untitled Page', 40))}
                         </div>
                     </a>
                 </div>
 
                 <div class="url-actions">
-                    <a href="${urlData.url}" target="_blank" class="url-link-clickable" title="${urlData.url} - Click to open">
+                    <a ${href} class="url-link-clickable" title="${safeUrl}${hint}">
                         <div class="url-link">
-                            ${this.getDomain(urlData.url)}
-                            <svg class="external-link-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                            ${escapeHtml(this.getDomain(url))}
+                            ${isLink ? `<svg class="external-link-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
                                 <polyline points="15,3 21,3 21,9"></polyline>
                                 <line x1="10" y1="14" x2="21" y2="3"></line>
-                            </svg>
+                            </svg>` : ''}
                         </div>
                     </a>
-                    <button class="copy-url-btn" data-url="${urlData.url}" title="Copy URL to clipboard">
+                    <button class="copy-url-btn" data-url="${safeUrl}" title="Copy URL to clipboard">
                         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
                             <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -353,10 +288,10 @@ class TabTracker {
 
                 <div class="url-times">
                     <span class="url-time-spent">
-                        ${formatTime(timeSpent)} spent
+                        ${formatTime(ms)} spent
                     </span>
                     <span class="url-time-total">
-                        ${formatTime(totalTime)} total ${isCurrentUrl ? '(current)' : ''}
+                        ${formatTime((end ?? Date.now()) - start)} total ${end ? '' : '(current)'}
                     </span>
                 </div>
             </div>
@@ -390,12 +325,12 @@ class TabTracker {
         const tips = {
             active: [
                 '💡 Tip: Click on any tab to switch to it instantly',
-                '⏱️ Time updates automatically every 5 seconds',
+                '⏱️ Time counts only while you are using the tab',
                 '🔍 Click "Details" to see URL-specific time breakdown',
                 '⌨️ Use arrow keys to navigate, Enter to select'
             ],
             history: [
-                '📊 Tip: Your most visited sites will appear here',
+                '📊 Tip: Closed tabs stay here for 7 days',
                 '🗑️ Use "Clear All" to remove browsing history',
                 '📈 Track your productivity patterns over time',
                 '⌨️ Press 1/A for Active, 2/H for History, T for theme'
@@ -425,75 +360,23 @@ class TabTracker {
         this.modal.classList.remove('show');
         setTimeout(() => {
             this.modal.style.display = 'none';
-            document.body.style.overflow = 'auto';
+            document.body.style.overflow = '';
         }, 200);
     }
 
     async clearHistory() {
-        if (!confirm('Are you sure you want to clear all browsing history? This action cannot be undone.')) {
+        if (!confirm('Clear all closed tabs and daily totals? This action cannot be undone.')) {
             return;
         }
 
         try {
-            const result = await chrome.storage.local.get();
-            const toRemove = [];
-
-            for (const tabId in result) {
-                const tab = result[tabId];
-                if (tab.endTime) {
-                    toRemove.push(tabId);
-                }
-            }
-
-            if (toRemove.length > 0) {
-                await chrome.storage.local.remove(toRemove);
-                this.loadExistingTabs(); // Refresh the display
-            }
-
+            // The background worker does this, so it cannot clash with time being saved
+            const cleared = await chrome.runtime.sendMessage({ type: 'clear-history' });
+            if (!cleared) alert('History could not be cleared. Please try again.');
+            await this.refresh();
         } catch (error) {
             console.error('Error clearing history:', error);
         }
-    }
-
-    async refreshData() {
-        // Smart refresh without full reload
-        try {
-            await this.loadExistingTabs();
-        } catch (error) {
-            console.error('Error refreshing data:', error);
-        }
-    }
-
-    showLoadingState() {
-        // Show skeleton screens for both views
-        this.activeTabList.innerHTML = this.getSkeletonLoader(3);
-        this.closedTabList.innerHTML = this.getSkeletonLoader(2);
-
-        // Show loading stats
-        document.getElementById('activeTabs').textContent = '⋯';
-        document.getElementById('totalTime').textContent = '⋯';
-
-        // Update session time even during loading
-        this.updateSessionTime();
-    }
-
-    getSkeletonLoader(count = 3) {
-        const skeletons = Array.from({ length: count }, () => `
-            <div class="skeleton-item">
-                <div class="skeleton-header">
-                    <div class="skeleton-title"></div>
-                    <div class="skeleton-badge"></div>
-                </div>
-                <div class="skeleton-url"></div>
-                <div class="skeleton-stats">
-                    <div class="skeleton-time"></div>
-                    <div class="skeleton-time"></div>
-                    <div class="skeleton-button"></div>
-                </div>
-            </div>
-        `).join('');
-
-        return `<div class="skeleton-container">${skeletons}</div>`;
     }
 
     async copyToClipboard(text, button) {
@@ -611,25 +494,9 @@ class TabTracker {
     }
 }
 
-// Auto-refresh data functionality
-let tabTracker = null;
-
-// Initialize when DOM is loaded
 document.addEventListener('DOMContentLoaded', () => {
-    tabTracker = new TabTracker();
+    const tabTracker = new TabTracker();
+    const refreshIfVisible = () => { if (!document.hidden) tabTracker.refresh(); };
+    setInterval(refreshIfVisible, REFRESH_MS);
+    document.addEventListener('visibilitychange', refreshIfVisible);
 });
-
-// Smart refresh when popup becomes visible
-document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && tabTracker) {
-        // Refresh data without full reload
-        tabTracker.refreshData();
-    }
-});
-
-// Auto-refresh every 10 seconds when popup is open (reduced from 5s for better performance)
-setInterval(() => {
-    if (tabTracker && !document.hidden) {
-        tabTracker.refreshData();
-    }
-}, 10000);
