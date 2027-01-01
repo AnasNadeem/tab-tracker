@@ -4,7 +4,8 @@
 //   tab:<tabId>              an open tab:   { id, start, end: null, ms, pages }
 //   closed:<endedAt>:<tabId> a closed tab:  same shape, with `end` set
 //   day:<YYYY-MM-DD>         daily totals:  { sites: { host: ms }, hours: [24 x ms], switches, longest }
-//   prev                     tabs Chrome closed on quitting, waiting to see if they are reopened
+//   prev                     tabs closed with their window, waiting a minute in case Chrome was
+//                            quitting and reopens them
 //   alive                    last time anything was recorded
 // chrome.storage.session
 //   live                     what is being counted right now, see tracker.js
@@ -27,7 +28,6 @@ export function dayKey(time) {
 }
 
 export const isOpenKey = (key) => key.startsWith('tab:');
-export const isClosedKey = (key) => key.startsWith(CLOSED);
 export const isHistoryKey = (key) => key.startsWith(CLOSED) || key.startsWith(DAY) || key === 'prev';
 
 export function isExpired(key, now) {
@@ -38,6 +38,13 @@ export function isExpired(key, now) {
 
 // Lists keys without loading their values where Chrome supports it (130+).
 export const storedKeys = async (area) => (area.getKeys ? area.getKeys() : Object.keys(await area.get(null)));
+
+// Closed tabs as [key, record], including those still waiting to see if they are reopened.
+export async function readHistory(area) {
+	const keys = (await storedKeys(area)).filter((key) => key.startsWith(CLOSED));
+	const { prev, ...closed } = await area.get([...keys, 'prev']);
+	return [...Object.entries(closed), ...(prev ?? []).map((record) => [closedKey(record.end, record.id), record])];
+}
 
 // The site a URL belongs to, or null for browser pages such as chrome://newtab.
 export function siteOf(url) {

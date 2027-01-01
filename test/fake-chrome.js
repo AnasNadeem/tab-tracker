@@ -61,9 +61,9 @@ export class Browser {
 
 	// --- process lifecycle
 
-	#boot() {
+	#boot({ keepAlarms = false } = {}) {
 		this.session = new StorageArea();
-		this.alarms = new Map();
+		if (!keepAlarms) this.alarms = new Map();
 		this.startWorker();
 	}
 
@@ -116,14 +116,17 @@ export class Browser {
 		await this.settle();
 	}
 
-	// Chrome exits without giving the worker a chance to finish.
-	async relaunch({ after = 0, tabs = [], lateTabs = [] } = {}) {
+	// Chrome exits without giving the worker a chance to finish. It may keep alarms, in
+	// which case overdue ones ring as soon as it starts again.
+	async relaunch({ after = 0, tabs = [], lateTabs = [], keepAlarms = false, focused = 1 } = {}) {
 		this.now += after;
 		this.tabs.clear();
 		for (const tab of tabs) this.#addTab(tab);
-		this.focused = this.lastFocused = 1;
-		this.#boot();
+		this.focused = focused;
+		this.lastFocused = 1;
+		this.#boot({ keepAlarms });
 		this.chrome.runtime.onStartup.fire();
+		for (const due of [...this.alarms].filter(([, a]) => a.at <= this.now)) await this.#ring(due);
 		await this.settle();
 		for (const tab of lateTabs) await this.open(tab);
 	}
@@ -237,6 +240,12 @@ export class Browser {
 		await this.settle();
 	}
 
+	async setTitle(id, title) {
+		const tab = Object.assign(this.tabs.get(id), { title });
+		this.chrome.tabs.onUpdated.fire(id, { title }, clone(tab));
+		await this.settle();
+	}
+
 	async setAudible(id, audible) {
 		const tab = Object.assign(this.tabs.get(id), { audible });
 		this.chrome.tabs.onUpdated.fire(id, { audible }, clone(tab));
@@ -255,7 +264,8 @@ export class Browser {
 		let reply;
 		this.chrome.runtime.onMessage.fire(message, {}, (value) => { reply = value; });
 		await this.settle();
-		if (!reply) throw new Error(`No reply to ${message.type}`);
+		if (reply === undefined) throw new Error(`No reply to ${message.type}`);
+		return reply;
 	}
 
 	// --- what was recorded

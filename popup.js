@@ -1,7 +1,9 @@
-import { openKey, dayKey, isClosedKey, storedKeys, siteOf } from './store.js';
+import { openKey, dayKey, readHistory, siteOf } from './store.js';
 import { escapeHtml, truncate, formatTime } from './utils.js';
 
 const REFRESH_MS = 10_000;
+
+const sum = (values) => values.reduce((total, value) => total + value, 0);
 
 class TabTracker {
     constructor() {
@@ -103,17 +105,22 @@ class TabTracker {
     async refresh() {
         try {
             await chrome.runtime.sendMessage({ type: 'save' }).catch(() => {}); // still show what is stored
-            await (this.view === 'active' ? this.loadActiveTabs() : this.loadClosedTabs());
+            await Promise.all([this.loadToday(), this.view === 'active' ? this.loadActiveTabs() : this.loadClosedTabs()]);
         } catch (error) {
             console.error('Error loading tabs:', error);
         }
     }
 
+    async loadToday() {
+        const today = dayKey(Date.now());
+        const { [today]: day } = await chrome.storage.local.get(today);
+        document.getElementById('todayTime').textContent = `${formatTime(sum(day?.hours ?? []))} today`;
+    }
+
     async loadActiveTabs() {
         const now = Date.now();
-        const today = dayKey(now);
         const tabs = (await chrome.tabs.query({})).filter(tab => !tab.incognito);
-        const stored = await chrome.storage.local.get([today, ...tabs.map(tab => openKey(tab.id))]);
+        const stored = await chrome.storage.local.get(tabs.map(tab => openKey(tab.id)));
 
         const items = tabs.map(tab => {
             const key = openKey(tab.id);
@@ -135,17 +142,12 @@ class TabTracker {
             'active'
         ));
 
-        const sum = (values) => values.reduce((total, value) => total + value, 0);
         document.getElementById('activeTabs').textContent = items.length;
         document.getElementById('totalTime').textContent = formatTime(sum(items.map(item => item.spent)));
-        document.getElementById('todayTime').textContent = `${formatTime(sum(stored[today]?.hours ?? []))} today`;
     }
 
     async loadClosedTabs() {
-        const keys = (await storedKeys(chrome.storage.local)).filter(isClosedKey);
-        const stored = await chrome.storage.local.get(keys);
-
-        const items = Object.entries(stored)
+        const items = (await readHistory(chrome.storage.local))
             .sort(([, a], [, b]) => b.end - a.end)
             .map(([key, record]) => ({
                 key,
@@ -204,7 +206,7 @@ class TabTracker {
                             <span class="time-value">${formatTime(spent)}</span>
                             <span class="time-label">Spent</span>
                         </div>
-                        <div class="time-stat">
+                        <div class="time-stat" title="Since the tab was first opened">
                             <span class="time-value">${formatTime(total)}</span>
                             <span class="time-label">Total</span>
                         </div>
@@ -369,7 +371,8 @@ class TabTracker {
 
         try {
             // The background worker does this, so it cannot clash with time being saved
-            await chrome.runtime.sendMessage({ type: 'clear-history' });
+            const cleared = await chrome.runtime.sendMessage({ type: 'clear-history' });
+            if (!cleared) alert('History could not be cleared. Please try again.');
             await this.refresh();
         } catch (error) {
             console.error('Error clearing history:', error);
@@ -493,5 +496,7 @@ class TabTracker {
 
 document.addEventListener('DOMContentLoaded', () => {
     const tabTracker = new TabTracker();
-    setInterval(() => tabTracker.refresh(), REFRESH_MS);
+    const refreshIfVisible = () => { if (!document.hidden) tabTracker.refresh(); };
+    setInterval(refreshIfVisible, REFRESH_MS);
+    document.addEventListener('visibilitychange', refreshIfVisible);
 });

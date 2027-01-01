@@ -13,10 +13,18 @@ const MIN_VISIT_MS = 1000; // pages left sooner are redirects
 const MIN_SWITCH_MS = 2000; // tabs left sooner were only passed over
 const STRETCH_GAP_MS = 60 * 1000;
 const MAX_PAGES = 100;
-const MAX_URL = 4096; // data: addresses can be megabytes long
+const MAX_DATA_URL = 1000; // these hold a whole file and can be megabytes long
+const REOPEN_MS = 50 * 1000; // how long Chrome gets to reopen tabs, a little under the alarm
+const RETITLE_MS = 10 * 1000; // after this, a background tab changing its title is just blinking
 const MIGRATE_BATCH = 50;
 
-const urlOf = (tab) => (tab.url || tab.pendingUrl || '').slice(0, MAX_URL);
+const reportError = (error) => console.error('Tab Tracker:', error);
+
+function urlOf(tab) {
+	const url = tab.url || tab.pendingUrl || '';
+	return url.startsWith('data:') ? url.slice(0, MAX_DATA_URL) : url;
+}
+
 const newDay = () => ({ sites: {}, hours: Array(24).fill(0), switches: 0, longest: null });
 const newRecord = (id, start) => ({ id, start, end: null, ms: 0, pages: [] });
 
@@ -78,7 +86,7 @@ function takeMatch(prev, tab) {
 const isLegacyKey = (key) => /^\d+$/.test(key);
 const num = (value) => (Number.isFinite(value) ? value : 0);
 
-function fromLegacy(old, now) {
+function fromLegacy(old) {
 	if (!num(old?.startTime)) return null;
 	const pages = (Array.isArray(old.tabTracker) ? old.tabTracker : []).slice(-MAX_PAGES).map((page) => ({
 		url: page.url ?? '',
@@ -89,7 +97,9 @@ function fromLegacy(old, now) {
 	}));
 	if (!pages.length) pages.push({ url: old.url ?? '', title: old.title ?? '', start: old.startTime, end: null, ms: 0 });
 	const record = { id: old.id, start: old.startTime, end: null, ms: Math.round(num(old.timeSpentInSec) * 1000), pages };
-	return closeRecord(record, old.endTime ?? now);
+	const last = old.tabTracker?.at?.(-1);
+	const lastSeen = Math.max(old.startTime, num(last?.startTime), num(last?.userStartTime), num(last?.userEndTime));
+	return closeRecord(record, old.endTime ?? lastSeen);
 }
 
 export function createTracker(chrome, clock = Date.now) {
@@ -109,17 +119,24 @@ export function createTracker(chrome, clock = Date.now) {
 	//             from: last saved, since: came to this page, arrived: came to this tab
 	//   lastTab   last tab that was really used, for counting switches
 	//   stretch   { site, ms, end, day } unbroken time on one site
-	//   waiting   true while `prev` holds tabs that may still be reopened
+	//   waiting   while `prev` holds tabs that may be reopened: when to stop waiting
 	let live = null;
 	let queue = Promise.resolve();
+	const navigated = new Map(); // tab id -> when it last changed page; fine to lose
 
-	// Runs tasks one after another, each with the time its event happened.
+	// Runs tasks one after another, each with the time its event happened. Resolves to
+	// whether the task succeeded.
 	function run(task) {
 		const now = clock();
 		queue = queue.then(async () => {
-			live ??= (await session.get('live')).live ?? (await start(now));
+			live ??= (await session.get('live')).live ?? null;
+			if (!live) await start(now);
 			await task(now);
-		}).catch((error) => console.error('Tab Tracker:', error));
+			return true;
+		}).catch((error) => {
+			reportError(error);
+			return false;
+		});
 		return queue;
 	}
 
@@ -146,7 +163,8 @@ export function createTracker(chrome, clock = Date.now) {
 		if (same ? !save : !before && !tab) return;
 
 		if (same) before.title = tab.title;
-		if (before) await credit(before, now);
+		// If saving fails this time is lost, but it must not end up on the next tab.
+		if (before) await credit(before, now).catch(reportError);
 		live.cur = tab && {
 			tabId: tab.id,
 			url: urlOf(tab),
@@ -211,26 +229,33 @@ export function createTracker(chrome, clock = Date.now) {
 	}
 
 	// Sites that change page without loading one report the new title a moment later.
-	async function retitle(tab) {
-		if (live.cur?.tabId !== tab.id || live.cur.url !== urlOf(tab) || live.cur.title === tab.title) return;
+	async function retitle(tab, now) {
+		if (live.cur?.tabId !== tab.id) {
+			if (now - navigated.get(tab.id) < RETITLE_MS) await visit(tab, now);
+			return;
+		}
+		if (live.cur.url !== urlOf(tab) || live.cur.title === tab.title) return;
 		live.cur.title = tab.title;
 		await session.set({ live });
 	}
 
-	async function archive(tabId, { windowId, isWindowClosing }, now) {
+	async function archive(tabId, { isWindowClosing }, now) {
 		const key = openKey(tabId);
 		const record = await readOne(key);
 		if (!record) return;
 		closeRecord(record, now);
-		const lastWindow = isWindowClosing && !(await chrome.tabs.query({})).some((tab) => tab.windowId !== windowId);
-		if (!lastWindow) {
+		if (!isWindowClosing) {
 			await move({ [closedKey(now, tabId)]: record }, [key]);
 			return;
 		}
-		// Closing the last window usually quits Chrome, which may reopen these tabs next time.
+		// Chrome may be quitting, and may reopen these tabs next time.
 		await move({ prev: [...((await readOne('prev')) ?? []), record] }, [key]);
-		live.waiting = true;
+		await waitForReopened(now);
 		await session.set({ live });
+	}
+
+	async function waitForReopened(now) {
+		live.waiting = now + REOPEN_MS;
 		await chrome.alarms.create('settle', { delayInMinutes: 1 });
 	}
 
@@ -246,10 +271,13 @@ export function createTracker(chrome, clock = Date.now) {
 	// First event since Chrome started, or since the extension was installed or updated.
 	// Tab ids may all have changed, so stored tabs are matched to open ones by page.
 	async function start(now) {
+		live = { cur: null, lastTab: null, stretch: null, waiting: null };
+		await chrome.alarms.clear('tick'); // one may be left from before Chrome restarted
+		await chrome.alarms.create('prune', { periodInMinutes: 24 * 60 });
 		await prune(now);
 		const stored = await local.get(null);
-		const startedAt = await migrate(stored, now);
 		const tabs = (await chrome.tabs.query({})).filter((tab) => !tab.incognito);
+		const startedAt = await migrate(stored, tabs, now);
 		const changes = {};
 		const prev = stored.prev ?? [];
 
@@ -263,42 +291,44 @@ export function createTracker(chrome, clock = Date.now) {
 		}
 		// Chrome may still be reopening tabs, so give the rest a minute to turn up.
 		changes.prev = prev;
-		if (prev.length) await chrome.alarms.create('settle', { delayInMinutes: 1 });
-		await chrome.alarms.create('prune', { periodInMinutes: 24 * 60 });
+		if (prev.length) await waitForReopened(now);
 
 		await move(changes, Object.keys(stored).filter((key) => isOpenKey(key) && !changes[key]));
 
-		const fresh = { cur: null, lastTab: null, stretch: null, waiting: prev.length > 0 };
-		await session.set({ live: fresh });
-		return fresh;
+		await session.set({ live });
 	}
 
-	// Converts what 3.0 stored, returning when each open tab was first seen. Old entries are
-	// removed first because a full store has no room for both copies.
-	async function migrate(stored, now) {
+	// Converts what 3.0 stored, returning when each open tab was first seen. Works in batches
+	// because a full store has no room for two copies. What cannot be saved is left for the
+	// next start, so a failure here never stops tracking.
+	async function migrate(stored, tabs, now) {
+		const openIds = new Set(tabs.map((tab) => String(tab.id)));
 		const startedAt = {};
 		const oldKeys = Object.keys(stored).filter(isLegacyKey);
 		while (oldKeys.length) {
 			const batch = oldKeys.splice(0, MIGRATE_BATCH);
 			const changes = {};
 			for (const key of batch) {
-				const record = fromLegacy(stored[key], now);
+				const record = fromLegacy(stored[key]);
 				if (!record) continue;
-				if (!stored[key].endTime) startedAt[key] = record.start;
+				if (openIds.has(key)) {
+					startedAt[key] = record.start;
+					closeRecord(record, now);
+				}
 				const newKey = closedKey(record.end, key);
 				if ((stored[key].endTime || record.ms) && !isExpired(newKey, now)) changes[newKey] = record;
 			}
-			await local.remove(batch);
-			await local.set(changes);
+			await move(changes, batch).catch(reportError);
 		}
 		return startedAt;
 	}
 
-	// Tabs that were not reopened after Chrome quit belong in history.
-	async function settle() {
+	// Tabs that were not reopened belong in history.
+	async function settle(now) {
+		if (now < live.waiting) return; // an overdue alarm from before the restart
 		const prev = (await readOne('prev')) ?? [];
 		await move(Object.fromEntries(prev.map((record) => [closedKey(record.end, record.id), record])), ['prev']);
-		live.waiting = false;
+		live.waiting = null;
 		await session.set({ live });
 	}
 
@@ -310,7 +340,7 @@ export function createTracker(chrome, clock = Date.now) {
 		await update(now, { save: true }); // or time from before the clear would be saved after it
 		await local.remove((await storedKeys(local)).filter(isHistoryKey));
 		live.stretch = null;
-		live.waiting = false;
+		live.waiting = null;
 		await session.set({ live });
 	}
 
@@ -327,6 +357,7 @@ export function createTracker(chrome, clock = Date.now) {
 
 		tabs.onCreated.addListener((tab) => run((now) => visit(tab, now)));
 		tabs.onUpdated.addListener((tabId, change, tab) => {
+			if (change.url) navigated.set(tabId, clock());
 			if (change.url || change.status === 'complete') {
 				run(async (now) => {
 					await update(now);
@@ -335,10 +366,11 @@ export function createTracker(chrome, clock = Date.now) {
 			} else if ('audible' in change) {
 				check();
 			} else if (change.title) {
-				run(() => retitle(tab));
+				run((now) => retitle(tab, now));
 			}
 		});
 		tabs.onRemoved.addListener((tabId, info) => run(async (now) => {
+			navigated.delete(tabId);
 			await update(now, { closedId: tabId });
 			await archive(tabId, info, now);
 		}));
@@ -353,7 +385,7 @@ export function createTracker(chrome, clock = Date.now) {
 		runtime.onMessage.addListener((message, sender, reply) => {
 			const task = { save: (now) => update(now, { save: true }), 'clear-history': clearHistory }[message?.type];
 			if (!task) return false;
-			run(task).then(() => reply(true));
+			run(task).then(reply);
 			return true; // reply later
 		});
 	}

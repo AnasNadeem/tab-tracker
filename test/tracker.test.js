@@ -1,7 +1,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { Browser, MINUTE, HOUR, DAY, MONDAY_9AM } from './fake-chrome.js';
-import { dayKey } from '../store.js';
+import { dayKey, readHistory } from '../store.js';
 
 const A = { id: 1, url: 'https://a.com/' };
 const B = { id: 2, url: 'https://b.com/' };
@@ -211,6 +211,31 @@ describe('pages within a tab', () => {
 		assert.equal(browser.history()[0].pages.at(-1).title, 'Title of https://a.com/video');
 	});
 
+	test('a background page on a site that never reloads gets its own title', async () => {
+		const browser = new Browser();
+		await browser.open({ ...B, active: false });
+		await browser.open(A);
+		await browser.navigateInPage(B.id, 'https://b.com/two');
+		assert.equal(browser.record(B.id).pages.at(-1).title, 'Title of https://b.com/two');
+	});
+
+	test('a background tab that keeps blinking its title is ignored', async () => {
+		const browser = new Browser();
+		await browser.open({ ...B, active: false });
+		await browser.open(A);
+		await browser.wait(MINUTE);
+		browser.local.resetIo();
+		for (let i = 0; i < 10; i++) await browser.setTitle(B.id, `(${i}) New message`);
+		assert.deepEqual(browser.local.io, { fullReads: 0, keysRead: 0, writes: 0 });
+	});
+
+	test('long web addresses are kept whole so they still open', async () => {
+		const browser = new Browser();
+		const url = `https://a.com/share#${'x'.repeat(6000)}`;
+		await browser.open({ id: 1, url });
+		assert.equal(browser.record(1).pages[0].url, url);
+	});
+
 	test('a huge data address does not fill storage', async () => {
 		const browser = new Browser();
 		await browser.open({ id: 1, url: `data:text/html,${'x'.repeat(100_000)}`, title: 'Data' });
@@ -302,12 +327,44 @@ describe('restarting Chrome', () => {
 		assert.deepEqual(browser.history().map((r) => [seconds(r.ms), r.end]), [[60, MONDAY_9AM + MINUTE]]);
 	});
 
-	test('closing one of several windows moves its tabs to history at once', async () => {
+	test('closing one of several windows shows its tabs in history at once', async () => {
 		const browser = new Browser();
 		await browser.open(A);
 		await browser.open({ ...B, windowId: 2 });
 		await browser.closeWindow(2);
-		assert.equal(browser.history().length, 1);
+		assert.deepEqual((await readHistory(browser.local)).map(([, r]) => r.pages[0].url), [B.url]);
+	});
+
+	test('quitting with several windows open keeps the time of every reopened tab', async () => {
+		const browser = new Browser();
+		await browser.open(A);
+		await browser.wait(10 * MINUTE);
+		await browser.open({ ...B, windowId: 2 });
+		await browser.wait(MINUTE);
+		await browser.closeWindow(1);
+		await browser.closeWindow(2);
+		await browser.relaunch({ after: HOUR, tabs: [{ id: 51, url: A.url }, { id: 52, url: B.url, windowId: 2 }] });
+		await browser.wait(2 * MINUTE);
+		assert.deepEqual([await browser.seconds(51), await browser.seconds(52)], [720, 60]);
+		assert.deepEqual(browser.history(), []);
+	});
+
+	test('a timer left from before the restart does not give up on reopened tabs', async () => {
+		const browser = new Browser();
+		await browser.open(A);
+		await browser.wait(10 * MINUTE);
+		await browser.closeWindow(1);
+		await browser.relaunch({ after: HOUR, keepAlarms: true, lateTabs: [{ id: 51, url: A.url }] });
+		await browser.wait(2 * MINUTE);
+		assert.equal(await browser.seconds(51), 720);
+		assert.deepEqual(browser.history(), []);
+	});
+
+	test('the minute timer does not survive a restart into the background', async () => {
+		const browser = new Browser();
+		await browser.open(A);
+		await browser.relaunch({ after: HOUR, keepAlarms: true, tabs: [{ id: 51, url: A.url }], focused: -1 });
+		assert.ok(!browser.alarms.has('tick'));
 	});
 
 	test('a tab closed as Chrome exits is not counted twice', async () => {
@@ -420,6 +477,22 @@ describe('daily totals', () => {
 	});
 });
 
+describe('when storage is full', () => {
+	test('time never goes to the wrong tab, and counting resumes once there is room', async () => {
+		const browser = new Browser();
+		await browser.open(B);
+		await browser.open(A);
+		await browser.wait(90 * 1000);
+		browser.local.quota = 10;
+		await browser.close(A.id);
+		await browser.wait(20 * 1000);
+		browser.local.quota = Infinity;
+		await browser.wait(40 * 1000);
+		assert.equal(await browser.seconds(B.id), 60);
+		assert.equal(browser.record(A.id)?.ms ?? 60_000, 60_000);
+	});
+});
+
 describe('staying light', () => {
 	test('switching tabs never reads the whole history', async () => {
 		const history = Object.fromEntries(Array.from({ length: 700 }, (_, i) =>
@@ -500,6 +573,20 @@ describe('clearing history', () => {
 	});
 
 
+	test('clearing works when storage is full', async () => {
+		const browser = new Browser();
+		await browser.open(B);
+		await browser.open(A);
+		await browser.wait(MINUTE);
+		await browser.close(A.id);
+		await browser.wait(MINUTE);
+		browser.local.quota = 10;
+		await browser.wait(30 * 1000);
+		assert.equal(await browser.send({ type: 'clear-history' }), true);
+		assert.deepEqual(browser.history(), []);
+		assert.equal(browser.day(), undefined);
+	});
+
 	test('tabs closed with Chrome do not come back just after a restart', async () => {
 		const browser = new Browser();
 		await browser.open(A);
@@ -545,6 +632,24 @@ describe('updating from 3.0', () => {
 		await browser.wait(MINUTE);
 		assert.equal(await browser.seconds(1), 60);
 		assert.equal(browser.history().length, 200);
+	});
+
+	test('a failed write loses no old entries', async () => {
+		const browser = new Browser({ tabs: [A], local: { 5: old(5, 'https://old.com/', { endTime: MONDAY_9AM - HOUR }) } });
+		const { set } = browser.local;
+		browser.local.set = async () => { browser.local.set = set; throw new Error('disk error'); };
+		await browser.install();
+		await browser.reloadExtension();
+		assert.deepEqual(browser.history().map((r) => r.ms), [120_000]);
+	});
+
+	test('tabs that vanished long ago do not look recently closed', async () => {
+		const longAgo = MONDAY_9AM - 60 * DAY;
+		const entry = old(5, 'https://old.com/', { startTime: longAgo });
+		Object.assign(entry.tabTracker[0], { startTime: longAgo, userStartTime: longAgo, userEndTime: longAgo + 2 * MINUTE });
+		const browser = new Browser({ tabs: [A], local: { 5: entry } });
+		await browser.install();
+		assert.deepEqual(browser.history(), []);
 	});
 
 	test('old entries past 7 days are not converted', async () => {
