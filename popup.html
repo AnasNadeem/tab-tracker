@@ -1,111 +1,28 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Tab Time Tracker</title>
-    <link href="popup.css" rel="stylesheet" type="text/css" />
+	<meta charset="UTF-8">
+	<title>Tab Time Tracker</title>
+	<script src="theme.js"></script>
+	<link rel="stylesheet" href="theme.css">
+	<link rel="stylesheet" href="popup.css">
 </head>
 <body>
-    <div class="app">
-        <!-- Header -->
-        <header class="header">
-            <div class="header-title">
-                <div class="title-section">
-                    <h1>Tab Tracker</h1>
-                    <div class="session-time" title="Time spent on websites today">
-                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <circle cx="12" cy="12" r="10"></circle>
-                            <polyline points="12,6 12,12 16,14"></polyline>
-                        </svg>
-                        <span id="todayTime">0s today</span>
-                    </div>
-                </div>
-                <div class="theme-toggle">
-                    <button id="themeToggle" class="theme-btn" title="Toggle theme">
-                        <svg class="sun-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <circle cx="12" cy="12" r="5"></circle>
-                            <path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"></path>
-                        </svg>
-                        <svg class="moon-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
-                        </svg>
-                    </button>
-                </div>
-            </div>
-        </header>
+	<nav aria-label="Views">
+		<button data-view="today" aria-current="page">Today</button>
+		<button data-view="tabs">Open tabs</button>
+		<button data-view="history">History</button>
+		<button id="openWeek">Week</button>
+	</nav>
 
-        <!-- Tab Navigation -->
-        <nav class="tab-nav">
-            <button id="activeBtn" class="nav-btn active" data-tab="active">
-                <span class="nav-icon">●</span>
-                Active
-            </button>
-            <button id="closedBtn" class="nav-btn" data-tab="closed">
-                <span class="nav-icon">○</span>
-                History
-            </button>
-        </nav>
+	<main>
+		<section id="today"></section>
+		<section id="tabs" hidden></section>
+		<section id="history" hidden></section>
+	</main>
 
-        <!-- Content Area -->
-        <main class="content">
-            <!-- Active Tabs View -->
-            <div id="activeView" class="tab-view active">
-                <div class="stats-summary">
-                    <div class="stat-card">
-                        <span class="stat-value" id="activeTabs">0</span>
-                        <span class="stat-label">Active Tabs</span>
-                    </div>
-                    <div class="stat-card">
-                        <span class="stat-value" id="totalTime">0m</span>
-                        <span class="stat-label">Total Time</span>
-                    </div>
-                </div>
-                <div class="tab-list" id="activeTabList"></div>
-            </div>
+	<dialog id="details" aria-labelledby="detailsTitle"></dialog>
 
-            <!-- Closed Tabs View -->
-            <div id="closedView" class="tab-view">
-                <div class="view-header">
-                    <h2>Browsing History</h2>
-                    <button id="clearHistoryBtn" class="clear-btn">Clear All</button>
-                </div>
-                <div class="tab-list" id="closedTabList"></div>
-            </div>
-        </main>
-
-        <!-- Footer -->
-        <footer class="footer">
-            <a href="https://buymeacoffee.com/whoareyouanas" target="_blank" rel="noopener noreferrer" class="coffee-link" title="Support the developer">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M18 8h1a4 4 0 0 1 0 8h-1"></path>
-                    <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"></path>
-                    <line x1="6" y1="1" x2="6" y2="4"></line>
-                    <line x1="10" y1="1" x2="10" y2="4"></line>
-                    <line x1="14" y1="1" x2="14" y2="4"></line>
-                </svg>
-                <span>Buy me a coffee</span>
-            </a>
-        </footer>
-    </div>
-
-    <!-- Modal for detailed view -->
-    <div id="detailModal" class="modal">
-        <div class="modal-backdrop"></div>
-        <div class="modal-content">
-            <div class="modal-header">
-                <h3 id="modalTitle">Tab Details</h3>
-                <button class="modal-close" id="modalClose">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <line x1="18" y1="6" x2="6" y2="18"></line>
-                        <line x1="6" y1="6" x2="18" y2="18"></line>
-                    </svg>
-                </button>
-            </div>
-            <div class="modal-body" id="modalBody"></div>
-        </div>
-    </div>
-
-    <script type="module" src="popup.js"></script>
+	<script type="module" src="popup.js"></script>
 </body>
 </html>

@@ -17,15 +17,18 @@ npm run build
 |---|---|
 | `background.js` | Service worker entry point |
 | `tracker.js` | Decides which tab is in use and records the time — see [How tracking works](docs/how-tracking-works.md) |
-| `store.js` | What is stored and how to read it, shared by the worker and popup |
-| `popup.js` | UI logic — renders active/closed tabs, handles user interactions |
-| `popup.html` | HTML template for the extension popup |
-| `popup.css` | Styling — light/dark mode, responsive layout |
-| `utils.js` | Helper functions — time formatting, HTML escaping, string truncation |
+| `store.js` | What is stored and how to read it, shared by the worker and the pages |
+| `insights.js` | Turns daily totals into the figures on screen — see [4.0 design](docs/4.0-design.md) |
+| `tabs.js` | Picks out forgotten and duplicate tabs |
+| `popup.*` | The popup: Today, Open tabs, History and the details of a tab |
+| `week.*` | The full-page week view |
+| `ui.js` | Safe HTML, drawing, icons and site rows, shared by both pages |
+| `theme.js`, `theme.css` | Light and dark, and shared styles |
+| `utils.js` | Formatting of times, dates and text |
 | `test/` | Tests, run against a small in-memory Chrome |
 | `manifest.json` | Chrome extension manifest (v3) |
 | `build.js` | Build script — minification (Terser) and ZIP packaging |
-| `images/` | Extension icon assets |
+| `images/` | Extension icons, drawn from `icon.svg` |
 | `screenshots/` | Chrome Web Store and README screenshots |
 
 ## Loading the Extension Locally

@@ -434,6 +434,30 @@ describe('daily totals', () => {
 		assert.deepEqual(browser.day()?.sites ?? {}, {});
 	});
 
+	test('only switches from one website tab to another are counted, like the time', async () => {
+		const browser = new Browser();
+		await browser.open(A);
+		await browser.wait(MINUTE);
+		await browser.open({ id: 9, url: 'chrome://newtab/' });
+		await browser.wait(MINUTE);
+		await browser.activate(A.id);
+		await browser.wait(MINUTE);
+		await browser.send({ type: 'save' });
+		assert.equal(browser.day().switches, 0);
+	});
+
+	test('a new tab counts as a switch once it reaches a website', async () => {
+		const browser = new Browser();
+		await browser.open(A);
+		await browser.wait(MINUTE);
+		await browser.open({ id: 9, url: 'chrome://newtab/' });
+		await browser.wait(5000);
+		await browser.navigate(9, B.url);
+		await browser.wait(MINUTE);
+		await browser.send({ type: 'save' });
+		assert.equal(browser.day().switches, 1);
+	});
+
 	test('tab switches are counted, ignoring tabs passed over', async () => {
 		const browser = new Browser();
 		await browser.open(A);

@@ -117,7 +117,7 @@ export function createTracker(chrome, clock = Date.now) {
 	// worker whenever it is quiet; the variable only saves re-reading it.
 	//   cur       null, or the tab in use: { tabId, url, title, from, since, arrived }
 	//             from: last saved, since: came to this page, arrived: came to this tab
-	//   lastTab   last tab that was really used, for counting switches
+	//   lastTab   last tab really used for a website, for counting switches
 	//   stretch   { site, ms, end, day } unbroken time on one site
 	//   waiting   while `prev` holds tabs that may be reopened: when to stop waiting
 	let live = null;
@@ -194,7 +194,7 @@ export function createTracker(chrome, clock = Date.now) {
 		const dayAt = (time) => (changes[dayKey(time)] ??= stored[dayKey(time)] ?? newDay());
 		const site = siteOf(cur.url);
 		if (site) for (const part of parts) addToDay(dayAt(part.from), site, part);
-		if (now - cur.arrived >= MIN_SWITCH_MS && live.lastTab !== cur.tabId) {
+		if (site && now - cur.arrived >= MIN_SWITCH_MS && live.lastTab !== cur.tabId) {
 			if (live.lastTab) dayAt(cur.from).switches++;
 			live.lastTab = cur.tabId;
 		}
