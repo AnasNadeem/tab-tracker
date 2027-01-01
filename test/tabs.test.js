@@ -19,6 +19,10 @@ describe('forgotten tabs', () => {
 		assert.deepEqual(forgottenTabs(tabs, NOW), []);
 	});
 
+	test('leave out local files, which an extension cannot reopen', () => {
+		assert.deepEqual(forgottenTabs([tab(1, 9, { url: 'file:///report.pdf' })], NOW), []);
+	});
+
 	test('cannot be told apart before Chrome 121', () => {
 		assert.deepEqual(forgottenTabs([tab(1, 9, { lastAccessed: undefined })], NOW), []);
 	});

@@ -7,7 +7,7 @@
 //   prev                     tabs closed with their window, waiting a minute in case Chrome was
 //                            quitting and reopens them
 //   alive                    last time anything was recorded
-//   whatsNew                 set when updating from before 4.0, until the popup's note is dismissed
+//   whatsNew                 set when updating from before 3.1, until the popup's note is dismissed
 // chrome.storage.session
 //   live                     what is being counted right now, see tracker.js
 //

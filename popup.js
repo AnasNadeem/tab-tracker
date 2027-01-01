@@ -212,15 +212,17 @@ const countOf = (done, asked) => (done === asked ? plural(done, 'tab') : `${done
 
 async function undo() {
 	const asked = closings.pop().sort((a, b) => a.windowId - b.windowId || a.index - b.index); // so each lands where it was
-	let done = 0;
-	for (const { url, windowId, index, groupId } of asked) {
+	const failed = [];
+	for (const closedTab of asked) {
+		const { url, windowId, index, groupId } = closedTab;
 		const tab = await chrome.tabs.create({ url, windowId, index, active: false })
 			.catch(() => chrome.tabs.create({ url, active: false })) // its window is gone
 			.catch(() => null);
-		if (tab) done++;
+		if (!tab) failed.push(closedTab);
 		if (tab && groupId > -1) await chrome.tabs.group({ groupId, tabIds: tab.id }).catch(() => {}); // so is its group
 	}
-	notice = `${countOf(done, asked.length)} reopened`;
+	if (failed.length) closings.unshift(failed); // to try again, after any others
+	notice = `${countOf(asked.length - failed.length, asked.length)} reopened`;
 }
 
 // --- History
@@ -321,15 +323,21 @@ const handlers = {
 	},
 };
 
+let busy = false;
+
 document.addEventListener('click', async ({ target }) => {
 	const button = target.closest('[data-do]');
 	if (!button) return;
+	const isToggle = button.dataset.do === 'toggle'; // quick, and often several in a row
+	if (busy && !isToggle) return; // a double click must not do it twice
+	busy ||= !isToggle;
 	try {
 		await handlers[button.dataset.do](button.dataset.id, button);
 	} catch (error) {
 		console.error('Tab Tracker:', error);
 	}
 	if (!details.open) await refresh();
+	if (!isToggle) busy = false;
 });
 
 // --- Moving around
